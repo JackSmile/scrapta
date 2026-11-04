@@ -39,15 +39,16 @@ function initialized(run){if(!run.encounters)initEncounters(run);return run.enco
 export function spawnPoeEnemy(run,kind,position){
   initialized(run);const d=MONSTERS[kind]||(kind==='carrionMinion'?DAUGHTER:null);
   if(!d||regularCount(run)>=NORMAL_CAP)return null;
-  const scale=1+(run.time||0)/180,hp=Math.round(d.hp*scale);
-  const e={id:id(run),kind,poeKind:kind,artKey:d.artKey,name:d.name,x:position?.x??0,y:position?.y??0,hp,maxHp:hp,radius:d.radius,speed:d.speed,xp:d.xp,damage:d.damage+Math.floor((run.time||0)/90)*2,hit:0,shotTimer:.8,telegraph:0,accuracy:100,evasion:5,action:null,attackCycle:0};
+  const scale=run.mode==='waves'?(1+.18*(run.wave.number-1))*(run.wave.modifier==='fortified'?1.3:1):1+(run.time||0)/180,hp=Math.round(d.hp*scale);
+  const e={id:id(run),kind,poeKind:kind,artKey:d.artKey,name:d.name,x:position?.x??0,y:position?.y??0,hp,maxHp:hp,radius:d.radius,speed:d.speed,xp:run.mode==='waves'?d.xp*(1+.03*(run.wave.number-1))*(run.wave.modifier==='dense'?1.25:1):d.xp,damage:run.mode==='waves'?d.damage*(1+.08*(run.wave.number-1))*(run.wave.modifier==='empowered'?1.15:1):d.damage+Math.floor((run.time||0)/90)*2,hit:0,shotTimer:.8,telegraph:0,accuracy:100,evasion:5,action:null,attackCycle:0};
   run.enemies.push(e);return e;
 }
 export function startBossEncounter(run,bossId,position){
   const s=initialized(run),d=BOSSES[bossId];
-  if(!d||s.activeBossId||s.defeatedBosses.includes(bossId))return null;
+  if(!d||s.activeBossId||run.mode!=='waves'&&s.defeatedBosses.includes(bossId))return null;
   const center={x:position?.x??run.player.x+300,y:position?.y??run.player.y};
   const e={id:id(run),kind:'boss',poeKind:bossId,bossId,name:d.name,artKey:d.artKey,...center,hp:d.hp,maxHp:d.hp,radius:d.radius,speed:d.speed,xp:d.xp,damage:d.damage,hit:0,shotTimer:1,telegraph:1.5,accuracy:100,evasion:5,phase:1,phaseLabel:d.phaseLabel,action:null,attackCycle:0,encounterCenter:{...center},cannotBeSlowed:bossId==='kitava'};
+  if(run.mode==='waves'){const scale=1+.12*(run.wave.number-3);e.hp*=scale*(run.wave.modifier==='fortified'?1.3:1);e.maxHp=e.hp;e.damage*=(1+.06*(run.wave.number-3))*(run.wave.modifier==='empowered'?1.15:1);e.encounterId=`wave-${run.wave.number}-${e.id}`;}
   s.activeBossId=bossId;s.center={...center};if(!s.scheduled.includes(bossId))s.scheduled.push(bossId);s.queue=s.queue.filter(x=>x!==bossId);run.enemies.push(e);return e;
 }
 // Called after the hit pipeline, immediately before subtracting HP, for hits and DoT alike.
@@ -64,7 +65,7 @@ export function proximityBlocks(run,enemy,origin,{isDot=false}={}){
   if(isDot||!enemy||!origin)return false;
   let actor=origin.actor;
   if(actor?.kind==='player')actor=run.player||actor;
-  else if(actor?.id!=null){actor=[run.player,...(run.minions||[]),...(run.totems||[]),...(run.mercenaryMinions||[]),run.mercenary,run.sentinel].find(a=>a?.id===actor.id)||actor;}
+  else if(actor?.id!=null){actor=[run.player,...(run.minions||[]),...(run.skillMinions||[]),...(run.totems||[]),...(run.mercenaryMinions||[]),run.mercenary,run.sentinel].find(a=>a?.id===actor.id)||actor;}
   const source=Number.isFinite(actor?.x)?actor:origin;
   if(!Number.isFinite(source.x)||!Number.isFinite(source.y))return false;
   return run.enemies.some(e=>e.poeKind==='evangelist'&&e.hp>0&&e.shieldUntil>run.time&&distance(enemy,e)<=e.shieldRadius&&distance(source,e)>e.shieldRadius);
@@ -79,15 +80,17 @@ export function recordEncounterKill(run,enemy){
   }
   if(enemy.kind!=='boss'||!BOSSES[enemy.bossId])return noReward();
   const bossId=enemy.bossId;
-  if(s.defeatedBosses.includes(bossId))return noReward();
-  s.defeatedBosses.push(bossId);const uniqueReward=!s.rewardedBosses.includes(bossId);if(uniqueReward)s.rewardedBosses.push(bossId);
+  const rewardId=run.mode==='waves'?enemy.encounterId||`wave-${run.wave.number}-${enemy.id}`:bossId;
+  if(run.mode!=='waves'&&s.defeatedBosses.includes(bossId))return noReward();
+  if(!s.defeatedBosses.includes(bossId))s.defeatedBosses.push(bossId);const uniqueReward=!s.rewardedBosses.includes(rewardId);if(uniqueReward)s.rewardedBosses.push(rewardId);
+  if(run.mode==='waves')run.wave.bossDefeated=true;
   if(s.activeBossId===bossId)s.activeBossId=null;
   for(const e of run.enemies)if(e.bodyId===enemy.id){e.hp=0;e.encounterKillRecorded=true;removeOwnerHazards(run,e);}
   for(const target of targets(run))if(target.corruptedBlood?.sourceId===enemy.id)delete target.corruptedBlood;
   run.bossDefeated=BOSS_SCHEDULE.every(b=>s.defeatedBosses.includes(b.id));
   return {boss:true,uniqueReward,final:run.bossDefeated};
 }
-function targets(run,includeDead=false){return [run.player,...(run.minions||[]),...(run.totems||[]),...(run.mercenaryMinions||[]),run.mercenary,run.sentinel].filter((t,i,all)=>t&&(includeDead||t.hp>0)&&all.indexOf(t)===i);}
+function targets(run,includeDead=false){return [run.player,...(run.minions||[]),...(run.skillMinions||[]),...(run.totems||[]),...(run.mercenaryMinions||[]),run.mercenary,run.sentinel].filter((t,i,all)=>t&&(includeDead||t.hp>0)&&all.indexOf(t)===i);}
 function attackTarget(run,e){return e.mercenaryTauntUntil>run.time&&run.mercenary?.hp>0?run.mercenary:run.player;}
 function context(e,skill,type='physical',extra={}){return {enemyId:e.id,type,spell:false,isAttack:true,hit:true,area:false,melee:false,skill,...extra};}
 function damage(run,api,target,amount,ctx){const enemy=run.enemies.find(e=>e.id===ctx.enemyId);const c={...ctx,enemy};if(target===run.player)api.damagePlayer?.(amount,c);else api.damageAlly?.(target,amount,c);}
@@ -263,7 +266,7 @@ function bossAttack(run,e,api){
 }
 export function tickEncounters(run,dt,api={}){
   if(run.phase&&run.phase!=='playing'||!Number.isFinite(dt)||dt<=0)return;
-  initialized(run);waves(run,dt,api);
+  initialized(run);if(run.mode!=='waves')waves(run,dt,api);
   for(const e of [...run.enemies]){
     if(!e.poeKind)continue;
     if(e.hp<=0){removeOwnerHazards(run,e);continue;}

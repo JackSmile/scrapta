@@ -1,0 +1,575 @@
+{
+  "kind": "21-ascendancy-play-paths",
+  "duration": 900,
+  "seed": 2304,
+  "cases": [
+    {
+      "classId": "scion",
+      "startingSkill": "bolt",
+      "ascendancyRequested": "Ascendant",
+      "ascendancy": "Ascendant",
+      "allocated": [],
+      "time": 900.05,
+      "phase": "playing",
+      "wave": 3,
+      "kills": 72,
+      "level": 5,
+      "hp": 183,
+      "maxHp": 183,
+      "peak": {
+        "enemies": 26,
+        "hazards": 15,
+        "projectiles": 3,
+        "effects": 19,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "scion",
+      "startingSkill": "bolt",
+      "ascendancyRequested": "Reliquarian",
+      "ascendancy": "Reliquarian",
+      "allocated": [],
+      "time": 900.05,
+      "phase": "playing",
+      "wave": 3,
+      "kills": 72,
+      "level": 5,
+      "hp": 183,
+      "maxHp": 183,
+      "peak": {
+        "enemies": 26,
+        "hazards": 15,
+        "projectiles": 3,
+        "effects": 19,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "scion",
+      "startingSkill": "bolt",
+      "ascendancyRequested": "Luminary",
+      "ascendancy": "Luminary",
+      "allocated": [
+        "46479",
+        "1564",
+        "56292",
+        "25944"
+      ],
+      "time": 666.7,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 815,
+      "level": 20,
+      "hp": 248.09,
+      "maxHp": 483,
+      "peak": {
+        "enemies": 36,
+        "hazards": 5,
+        "projectiles": 71,
+        "effects": 34,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "marauder",
+      "startingSkill": "nova",
+      "ascendancyRequested": "Juggernaut",
+      "ascendancy": "Juggernaut",
+      "allocated": [
+        "5819",
+        "44297",
+        "17988",
+        "53816"
+      ],
+      "time": 457.6,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 782,
+      "level": 20,
+      "hp": 522.5,
+      "maxHp": 522.5,
+      "peak": {
+        "enemies": 34,
+        "hazards": 4,
+        "projectiles": 82,
+        "effects": 85,
+        "jobs": 5,
+        "grounds": 19
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "marauder",
+      "startingSkill": "nova",
+      "ascendancyRequested": "Berserker",
+      "ascendancy": "Berserker",
+      "allocated": [
+        "59920",
+        "29630",
+        "24528",
+        "57560"
+      ],
+      "time": 839.05,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 1008,
+      "level": 21,
+      "hp": 501,
+      "maxHp": 501,
+      "peak": {
+        "enemies": 47,
+        "hazards": 7,
+        "projectiles": 136,
+        "effects": 44,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "marauder",
+      "startingSkill": "nova",
+      "ascendancyRequested": "Chieftain",
+      "ascendancy": "Chieftain",
+      "allocated": [
+        "1731",
+        "48480",
+        "61355",
+        "32249"
+      ],
+      "time": 568.6,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 917,
+      "level": 21,
+      "hp": 504.61,
+      "maxHp": 541,
+      "peak": {
+        "enemies": 44,
+        "hazards": 5,
+        "projectiles": 118,
+        "effects": 61,
+        "jobs": 1,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "ranger",
+      "startingSkill": "lightning",
+      "ascendancyRequested": "Raider",
+      "ascendancy": "Raider",
+      "allocated": [
+        "33645",
+        "31364",
+        "16848",
+        "55509"
+      ],
+      "time": 558.25,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 893,
+      "level": 21,
+      "hp": 347,
+      "maxHp": 514,
+      "peak": {
+        "enemies": 38,
+        "hazards": 5,
+        "projectiles": 107,
+        "effects": 35,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "ranger",
+      "startingSkill": "lightning",
+      "ascendancyRequested": "Deadeye",
+      "ascendancy": "Deadeye",
+      "allocated": [
+        "61627",
+        "26067",
+        "45313",
+        "24848"
+      ],
+      "time": 362.85,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 734,
+      "level": 20,
+      "hp": 460,
+      "maxHp": 460,
+      "peak": {
+        "enemies": 35,
+        "hazards": 5,
+        "projectiles": 70,
+        "effects": 60,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "ranger",
+      "startingSkill": "lightning",
+      "ascendancyRequested": "Pathfinder",
+      "ascendancy": "Pathfinder",
+      "allocated": [
+        "40813",
+        "1697",
+        "51101",
+        "65296"
+      ],
+      "time": 577.8,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 995,
+      "level": 21,
+      "hp": 362.89,
+      "maxHp": 586,
+      "peak": {
+        "enemies": 38,
+        "hazards": 5,
+        "projectiles": 78,
+        "effects": 41,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "bolt",
+      "ascendancyRequested": "Occultist",
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 900.05,
+      "phase": "playing",
+      "wave": 4,
+      "kills": 89,
+      "level": 7,
+      "hp": 214,
+      "maxHp": 214,
+      "peak": {
+        "enemies": 30,
+        "hazards": 11,
+        "projectiles": 18,
+        "effects": 28,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "bolt",
+      "ascendancyRequested": "Elementalist",
+      "ascendancy": "Elementalist",
+      "allocated": [
+        "53123"
+      ],
+      "time": 900.05,
+      "phase": "playing",
+      "wave": 4,
+      "kills": 107,
+      "level": 8,
+      "hp": 226,
+      "maxHp": 226,
+      "peak": {
+        "enemies": 26,
+        "hazards": 6,
+        "projectiles": 5,
+        "effects": 22,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "bolt",
+      "ascendancyRequested": "Necromancer",
+      "ascendancy": "Necromancer",
+      "allocated": [
+        "54159"
+      ],
+      "time": 900.05,
+      "phase": "playing",
+      "wave": 4,
+      "kills": 99,
+      "level": 8,
+      "hp": 201,
+      "maxHp": 201,
+      "peak": {
+        "enemies": 30,
+        "hazards": 5,
+        "projectiles": 23,
+        "effects": 9,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "duelist",
+      "startingSkill": "orbit",
+      "ascendancyRequested": "Slayer",
+      "ascendancy": "Slayer",
+      "allocated": [
+        "62817",
+        "3184",
+        "10143",
+        "17315"
+      ],
+      "time": 900.05,
+      "phase": "playing",
+      "wave": 12,
+      "kills": 921,
+      "level": 20,
+      "hp": 516.5,
+      "maxHp": 516.5,
+      "peak": {
+        "enemies": 43,
+        "hazards": 7,
+        "projectiles": 126,
+        "effects": 250,
+        "jobs": 2,
+        "grounds": 2
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "duelist",
+      "startingSkill": "orbit",
+      "ascendancyRequested": "Gladiator",
+      "ascendancy": "Gladiator",
+      "allocated": [
+        "27864",
+        "15616",
+        "758",
+        "8419"
+      ],
+      "time": 762.7,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 897,
+      "level": 21,
+      "hp": 501.5,
+      "maxHp": 501.5,
+      "peak": {
+        "enemies": 39,
+        "hazards": 5,
+        "projectiles": 141,
+        "effects": 68,
+        "jobs": 3,
+        "grounds": 3
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "duelist",
+      "startingSkill": "orbit",
+      "ascendancyRequested": "Champion",
+      "ascendancy": "Champion",
+      "allocated": [
+        "56967",
+        "31700",
+        "13374",
+        "27604"
+      ],
+      "time": 556.05,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 809,
+      "level": 20,
+      "hp": 434.3,
+      "maxHp": 434.3,
+      "peak": {
+        "enemies": 37,
+        "hazards": 7,
+        "projectiles": 142,
+        "effects": 43,
+        "jobs": 3,
+        "grounds": 4
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "templar",
+      "startingSkill": "minion",
+      "ascendancyRequested": "Inquisitor",
+      "ascendancy": "Inquisitor",
+      "allocated": [
+        "53884",
+        "48214",
+        "40059",
+        "39790"
+      ],
+      "time": 457.85,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 773,
+      "level": 20,
+      "hp": 425.97,
+      "maxHp": 459.5,
+      "peak": {
+        "enemies": 37,
+        "hazards": 5,
+        "projectiles": 70,
+        "effects": 52,
+        "jobs": 4,
+        "grounds": 11
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "templar",
+      "startingSkill": "minion",
+      "ascendancyRequested": "Hierophant",
+      "ascendancy": "Hierophant",
+      "allocated": [
+        "40510",
+        "922",
+        "1105",
+        "25651"
+      ],
+      "time": 427.85,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 728,
+      "level": 20,
+      "hp": 538.81,
+      "maxHp": 635.5,
+      "peak": {
+        "enemies": 34,
+        "hazards": 5,
+        "projectiles": 70,
+        "effects": 38,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "templar",
+      "startingSkill": "minion",
+      "ascendancyRequested": "Guardian",
+      "ascendancy": "Guardian",
+      "allocated": [
+        "4494",
+        "55146",
+        "39728",
+        "42264"
+      ],
+      "time": 585.85,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 980,
+      "level": 21,
+      "hp": 465.58,
+      "maxHp": 496.5,
+      "peak": {
+        "enemies": 39,
+        "hazards": 5,
+        "projectiles": 104,
+        "effects": 31,
+        "jobs": 5,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "shadow",
+      "startingSkill": "orbit",
+      "ascendancyRequested": "Assassin",
+      "ascendancy": "Assassin",
+      "allocated": [
+        "28782",
+        "21264",
+        "19083"
+      ],
+      "time": 900.05,
+      "phase": "playing",
+      "wave": 10,
+      "kills": 970,
+      "level": 19,
+      "hp": 387.88,
+      "maxHp": 463,
+      "peak": {
+        "enemies": 47,
+        "hazards": 5,
+        "projectiles": 102,
+        "effects": 41,
+        "jobs": 2,
+        "grounds": 3
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "shadow",
+      "startingSkill": "orbit",
+      "ascendancyRequested": "Trickster",
+      "ascendancy": "Trickster",
+      "allocated": [
+        "23225",
+        "55867",
+        "28884",
+        "29825"
+      ],
+      "time": 665.3,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 945,
+      "level": 21,
+      "hp": 429.03,
+      "maxHp": 482,
+      "peak": {
+        "enemies": 41,
+        "hazards": 7,
+        "projectiles": 112,
+        "effects": 86,
+        "jobs": 3,
+        "grounds": 3
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "shadow",
+      "startingSkill": "orbit",
+      "ascendancyRequested": "Saboteur",
+      "ascendancy": "Saboteur",
+      "allocated": [
+        "47778",
+        "5087",
+        "51462",
+        "57175"
+      ],
+      "time": 828.05,
+      "phase": "victory",
+      "wave": 12,
+      "kills": 845,
+      "level": 20,
+      "hp": 480.4,
+      "maxHp": 480.4,
+      "peak": {
+        "enemies": 52,
+        "hazards": 7,
+        "projectiles": 123,
+        "effects": 88,
+        "jobs": 3,
+        "grounds": 3
+      },
+      "turnGuardReached": false
+    }
+  ]
+}

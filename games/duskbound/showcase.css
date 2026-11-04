@@ -20,3 +20,8 @@
 .showcase-footer{display:flex;justify-content:space-between;gap:15px;margin-top:18px;font-size:10px;line-height:1.8;color:#89977c}
 .showcase-footer a{color:#bdab7d}
 @media(max-width:700px){.showcase{padding:18px 16px}.showcase-heading .back-link{margin-bottom:16px}.showcase-heading h1{font-size:36px}.showcase-heading>p:last-child{font-size:11px;margin-bottom:18px}.showcase-content{grid-template-columns:1fr;gap:14px}.skill-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.skill-picker button{min-height:58px;font-size:13px;padding:9px 10px}.skill-picker button span{font-size:7px;margin-top:5px;letter-spacing:.05em}#previewCanvas{height:350px}.preview-copy{padding:14px}.preview-copy h2{font-size:22px}.preview-copy p{max-width:100%;font-size:9px}.preview-controls{padding:9px 12px;gap:10px}.preview-controls label{font-size:9px}.preview-controls .secondary-button{min-width:90px}.showcase-footer{flex-direction:column;gap:3px}}
+
+.skill-picker{max-height:70svh;overflow-y:auto}.skill-picker button{min-height:48px}.showcase-heading h1{font-size:clamp(35px,5vw,60px)}
+@media(max-width:700px){.skill-picker{max-height:180px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow-y:auto}.skill-picker button{font-size:11px;padding:9px}.skill-picker button span{font-size:6px}.showcase-footer{font-size:10px;line-height:1.6}}
+
+.preview-metrics{display:block;min-height:24px;font-size:10px;color:#9fad96;padding:0 20px 10px;font-variant-numeric:tabular-nums}

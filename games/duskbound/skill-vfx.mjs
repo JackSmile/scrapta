@@ -1,3 +1,4 @@
+import {ExpandedVFX} from './expanded-vfx.mjs';
 const TAU = Math.PI * 2;
 const clamp = value => Math.max(0, Math.min(1, value));
 const noise = (i, salt = 0) => { const n = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return n - Math.floor(n); };
@@ -74,21 +75,24 @@ function makeStamps() {
 }
 
 export class SkillVFX {
-  constructor(context) { this.c = context; this.history = new VfxHistory(); this.stamps = makeStamps(); }
+  constructor(context) { this.c = context; this.expanded = new ExpandedVFX(context); this.history = new VfxHistory(); this.stamps = makeStamps(); }
   begin(run, time, lowEffects, visible) {
     this.run = run; this.t = time; this.low = lowEffects; this.visible = visible; this.detailBudget = lowEffects ? 40 : 100;
+    this.expanded.begin(run,time,lowEffects,visible);
     this.history.update(run, visible);
   }
   stamp(name, x, y, radius, alpha = 1) {
     const c = this.c; c.save(); c.globalAlpha *= alpha; c.drawImage(this.stamps.get(name), x - radius, y - radius, radius * 2, radius * 2); c.restore();
   }
   ground(stats) {
-    if (this.run.upgrades.nova) this.fire(stats.fireRadius);
-    if (this.run.upgrades.orbit) this.blades(stats.orbitRadius, stats.orbitCount);
+    this.expanded.ground();
+    if (this.run.upgrades.nova && (!this.run.activeSkills || this.run.activeSkills.includes('nova'))) this.fire(stats.fireRadius);
+    if (this.run.upgrades.orbit && (!this.run.activeSkills || this.run.activeSkills.includes('orbit'))) this.blades(stats.orbitRadius, stats.orbitCount);
   }
   overhead() {
-    if (this.run.upgrades.bolt) this.winterOrb();
-    if (this.run.upgrades.lightning) this.kineticBank();
+    this.expanded.actors();
+    if (this.run.upgrades.bolt && (!this.run.activeSkills || this.run.activeSkills.includes('bolt'))) this.winterOrb();
+    if (this.run.upgrades.lightning && (!this.run.activeSkills || this.run.activeSkills.includes('lightning'))) this.kineticBank();
   }
   fire(radius) {
     const c = this.c, p = this.run.player, t = this.t, n = this.low ? 40 : 80;
@@ -209,6 +213,7 @@ export class SkillVFX {
     c.restore();
   }
   projectile(shot) {
+    if (this.expanded.projectile(shot)) return true;
     if (!supported(shot)) return false;
     if (!this.visible(shot)) return true;
     const c = this.c, detail = this.detailBudget-- > 0, state = this.history.shots.get(shot.id);
@@ -242,6 +247,7 @@ export class SkillVFX {
     c.restore(); return true;
   }
   effect(effect) {
+    if (this.expanded.effect(effect)) return true;
     if (!['frost', 'kinetic', 'burn'].includes(effect.kind)) return false;
     if (!this.visible(effect)) return true;
     const c = this.c, progress = clamp(1 - effect.life / (effect.maxLife || 1)), alpha = 1 - progress;

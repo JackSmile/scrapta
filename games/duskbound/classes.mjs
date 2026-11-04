@@ -1,3 +1,5 @@
+import {ACTIVE_SKILLS} from './gem-catalog.mjs';
+import {recoverInstant,recoverContinuous,tickLeech} from './recovery.mjs';
 import {enemyTargetable} from './encounters.mjs';
 import {combatState,stolenStat,uniqueSummary,flaskSpec,tickFlask,uniqueKilled,reflectMelee,nebulisIncrease,legacyResistances,rawGear} from './uniques.mjs';
 import tree from './data/poe-classes-source.json' with {type:'json'};
@@ -124,7 +126,7 @@ function rememberBleed(enemy,time){
  if(enemy.bleedUntil!=null)(enemy.bleedHistory||=[]).push({until:enemy.bleedUntil,appliedAt:enemy.effectAppliedAt?.bleedUntil??-Infinity,endedAt:time,base:enemy.bleedBase,dps:enemy.bleedDps,aggravated:enemy.bleedAggravated,actor:enemy.bleedActor});
  enemy.bleedHistory=(enemy.bleedHistory||[]).slice(-100);
 }
-const heal=(run,n)=>{if(run.player.hp<=0)return;run.player.hp=Math.min(run.player.maxHp,run.player.hp+n);};
+const heal=(run,n)=>recoverInstant(run,n);
 function rng(run){run._rng=(Math.imul(run._rng,1664525)+1013904223)>>>0;return run._rng/4294967296;}
 
 export function initializeClass(run,classId){
@@ -173,12 +175,13 @@ export function classStats(run){
  const strength=c.baseAttributes.strength+state.attributesAllocated.strength*10+m.strength+gear(run,'strength')+(has(run,53884)?50:0);
  const dexterity=c.baseAttributes.dexterity+state.attributesAllocated.dexterity*10+m.dexterity+gear(run,'dexterity');
  const intelligence=c.baseAttributes.intelligence+state.attributesAllocated.intelligence*10+m.intelligence+gear(run,'intelligence')+(has(run,53884)?50:0);
- const maxMana=(34+6*run.level+intelligence/2+gear(run,'mana'))*(1+(m.mana||0)+(has(run,922)?.3:0));
+ const modern=run.mode==='waves';
+ const maxMana=modern?0:(34+6*run.level+intelligence/2+gear(run,'mana'))*(1+(m.mana||0)+(has(run,922)?.3:0));
  const mana=maxMana*(1-b.reservedFraction);
- let armour=(gear(run,'armour')+(has(run,13374)&&recent(run,'impaled')?1000:0)+(has(run,42264)?maxMana*b.reservedFraction*.25:0));
+ let armour=(gear(run,'armour')+(has(run,13374)&&recent(run,'impaled')?1000:0)+(has(run,42264)?(modern?(34+6*run.level+intelligence/2)*.25:maxMana*b.reservedFraction*.25):0));
  if(has(run,53816))armour+=run.equipment.body?.mods?.armour||0;
  armour*=1+(m.armour||0);
- const energyShield=(gear(run,'energyShield')+(has(run,29825)?(run.equipment.body?.mods?.evasion||0)/8:0)+(has(run,42264)?maxMana*b.reservedFraction*.1:0))*(1+intelligence*.001+(m.energyShield||0));
+ const energyShield=(gear(run,'energyShield')+(modern?gear(run,'mana')*.2:0)+(has(run,29825)?(run.equipment.body?.mods?.evasion||0)/8:0)+(has(run,42264)?(modern?(34+6*run.level+intelligence/2)*.1:maxMana*b.reservedFraction*.1):0))*(1+intelligence*.001+(m.energyShield||0)+(modern?(m.mana||0)+(has(run,922)?.3:0):0));
  let evasion=(15+gear(run,'evasion')+(has(run,29825)?4*(run.equipment.helmet?.mods?.energyShield||0):0))*(1+Math.ceil(dexterity/5)/100+(m.evasion||0));
  let accuracy=(2*run.level+2*dexterity+gear(run,'accuracy')+(has(run,44297)?500+2*strength:0)+(has(run,61072)?1000:0))*(1+(m.accuracy||0));
  if(run.player.ailments?.blind?.until>run.time&&!has(run,5087)){accuracy*=.8;evasion*=.8;}
@@ -195,27 +198,29 @@ export function classStats(run){
 }
 export function refreshClassResources(run,full=false){
  if(!run.classState)return;
+ if(run.mode==='waves'){run.classState.combat.reservedFraction=0;delete run.classState.combat.manaLeech;}
  const s=classStats(run),p=run.player;
  p.lightRadius=120*(1+(s.m.lightRadius||0));
  for(const [current,max,value] of [['hp','maxHp',s.life],['mana','maxMana',s.mana],['energyShield','maxEnergyShield',s.energyShield]]){
   const deadLife=current==='hp'&&!full&&(p.hp<=0||run.phase==='dead');
-  p[current]=full?value:Math.max(0,Math.min(value,(p[current]||0)+(deadLife?0:Math.max(0,value-(p[max]||0)))));p[max]=value;
+  p[current]=full?value:Math.max(0,Math.min(value,(p[current]||0)+(deadLife||run.mode==='waves'?0:Math.max(0,value-(p[max]||0)))));p[max]=value;
  }
 }
 export function classSummary(run){const s=classStats(run);if(!s)return {uniques:uniqueSummary(run)};const c=run.classState;return {...s,classId:c.classId,className:CLASSES.find(x=>x.id===c.classId).name,ascendancyName:getAscendancies(c.classId).find(a=>a.id===c.ascendancyId)?.name||null,passivePoints:c.passivePoints,ascendancyPoints:c.ascendancyPoints,allocatedNodeIds:[...c.allocatedNodeIds],nextTrial:TRIALS[c.trialsCompleted]??null,charges:{rage:c.combat.rage,power:c.combat.power,frenzy:c.combat.frenzy,endurance:c.combat.endurance},flaskCharges:c.combat.flaskCharges,uniques:uniqueSummary(run)};}
 export function allocateAttribute(run,attribute){const c=run.classState;if(!c||!['strength','dexterity','intelligence'].includes(attribute)||c.passivePoints<1||['dead','won'].includes(run.phase))return run;c.passivePoints--;c.attributesAllocated[attribute]++;if(!c.combat.masteries.includes(attribute))c.combat.masteries.push(attribute);refreshClassResources(run);return run;}
-export function classLevelUp(run){if(!run.classState)return;run.classState.passivePoints++;refreshClassResources(run);}
-export function checkAscendancyTrial(run){const c=run.classState;if(!c||c.trialsCompleted>=TRIALS.length||run.phase!=='playing'||run.player.hp<=0||run.time<TRIALS[c.trialsCompleted])return false;c.trialsCompleted++;c.ascendancyPoints+=2;run.phase='ascendancy';return true;}
-export function chooseAscendancy(run,id){const c=run.classState;if(run.phase==='ascendancy'&&c&&!c.ascendancyId&&getAscendancies(c.classId).some(a=>a.id===id)){c.ascendancyId=id;setupArchetype(run);}return run;}
-export function finishAscendancy(run){if(run.phase==='ascendancy'&&run.classState){run.phase='playing';run._resumeProgress?.(run);}return run;}
+export function classLevelUp(run){if(!run.classState)return;const previousMax=run.player.maxHp;run.classState.passivePoints++;refreshClassResources(run);if(run.mode==='waves'&&run.player.hp>0)run.player.hp=Math.min(run.player.maxHp,run.player.hp+Math.max(0,run.player.maxHp-previousMax));}
+export function checkAscendancyTrial(run){const c=run.classState;if(run.mode==='waves'||!c||c.trialsCompleted>=TRIALS.length||run.phase!=='playing'||run.player.hp<=0||run.time<TRIALS[c.trialsCompleted])return false;c.trialsCompleted++;c.ascendancyPoints+=2;run.phase='ascendancy';return true;}
+export function chooseAscendancy(run,id){const c=run.classState;if(run.phase==='ascendancy'&&c&&!c.ascendancyId&&getAscendancies(c.classId).some(a=>a.id===id)){c.ascendancyId=id;setupArchetype(run);if(run.mode==='waves')refreshClassResources(run);}return run;}
+export function finishAscendancy(run){if(run.phase==='ascendancy'&&run.classState){run.phase=run.mode==='waves'&&run.wave?.cleared?'intermission':'playing';if(run.phase==='playing')run._resumeProgress?.(run);}return run;}
 export function chooseAscendancyNode(run,id){const c=run.classState;if(run.phase!=='ascendancy'||!c||!c.ascendancyId)return run;const n=signatureMap.get(c.ascendancyId)?.nodes.find(n=>n.nodeId===String(id));if(!n||c.allocatedNodeIds.includes(String(id)))return run;const route=path(n,run);if(!route)return run;const missing=route.filter(i=>!c.allocatedTreeNodeIds.includes(i));const cost=missing.filter(payable).length;if(c.ascendancyPoints<cost)return run;c.ascendancyPoints-=cost;for(const i of missing){c.allocatedTreeNodeIds.push(i);if(allNodes.has(i))c.allocatedNodeIds.push(i);for(const stat of tree.nodes[i]?.stats||[]){const m=stat.match(/^Grants (\d+) Passive Skill Point/);if(m)c.passivePoints+=Number(m[1]);}}setupArchetype(run);refreshClassResources(run);return finishAscendancy(run);}
 function setupArchetype(run){
  const c=run.classState,b=c.combat;
  // Survivor starting gear enables conditions that otherwise require the full PoE item/skill system.
  const defaults={weapon:{id:'class-weapon',name:'Оружие изгнанника',slot:'weapon',rarity:'normal',icon:'⚒',mods:{leech:.01,poisonChance:.15,powerChargeChance:.1,frenzyChargeOnKill:.1}},body:{id:'class-body',name:'Доспех изгнанника',slot:'body',rarity:'normal',icon:'♜',mods:{armour:80,evasion:80,energyShield:12,fireResistance:.15,maxFireResistance:.01}},flask:{id:'class-flask',name:'Магический флакон',slot:'flask',rarity:'magic',icon:'◉',utility:true,mods:{speed:.1}},helmet:{id:'class-helmet',name:'Шлем изгнанника',slot:'helmet',rarity:'normal',mods:{energyShield:10}},shield:{id:'class-shield',name:'Щит изгнанника',slot:'shield',rarity:'normal',mods:{block:.2}}};
- for(const [slot,item] of Object.entries(defaults)){if(slot==='shield'&&(run.equipment.offhand||run.equipment.weapon?.twoHanded))continue;if(!run.equipment[slot])run.equipment[slot]={...item,mods:{...item.mods},description:'Стартовые характеристики нашего survivor-режима; не оригинальный предмет PoE.'};}
- if(c.ascendancyId==='Raider'&&run.equipment.weapon.id==='class-weapon')Object.assign(run.equipment.weapon.mods,{addedFire:5,addedCold:5,addedLightning:5});
- if(has(run,42264))b.reservedFraction=.5;
+ for(const [slot,item] of Object.entries(run.mode==='waves'&&b.startingGearGranted?{}:defaults)){if(slot==='shield'&&(run.equipment.offhand||run.equipment.weapon?.twoHanded))continue;if(!run.equipment[slot])run.equipment[slot]={...item,mods:{...item.mods},description:'Стартовые характеристики нашего survivor-режима; не оригинальный предмет PoE.'};}
+ if(run.mode==='waves')b.startingGearGranted=true;
+ if(c.ascendancyId==='Raider'&&run.equipment.weapon?.id==='class-weapon')Object.assign(run.equipment.weapon.mods,{addedFire:5,addedCold:5,addedLightning:5});
+ if(has(run,42264))b.reservedFraction=run.mode==='waves'?0:.5;
  if(has(run,46479)&&!run.mercenary)run.mercenary={id:run._nextId++,kind:'mercenary',x:run.player.x+35,y:run.player.y,hp:150,maxHp:150,shotTimer:0,equipment:{},recoup:[],radius:12,color:'#e4c58c'};
  if(has(run,4494)&&!run.sentinel)run.sentinel={id:run._nextId++,kind:'sentinel',level:20,x:run.player.x+35,y:run.player.y,hp:200,maxHp:200,shotTimer:0};
 }
@@ -250,24 +255,26 @@ function classActionSpeed(run){
 }
 export function classSkillModifiers(run,id,values,ally=run.player){
  if(!run.classState)return values;
- if(id==='minion'){
+ const def=run.mode==='waves'?ACTIVE_SKILLS[id]:null;
+ if(id==='minion'||def?.tags.includes('minion')){
   const buffs=classAllyStats(run,{...ally,kind:'minion'}),m=smallModifiers(run),b=run.classState.combat;
   values.damage*= (1+buffs.damageIncrease)*buffs.moreDamage;
   values.cooldown/=Math.max(.001,(1+buffs.castRate)*buffs.actionSpeed);
   values.area*=Math.sqrt(1+((has(run,11490)||has(run,10099))&&recent(run,'consumed')?.3:0));
-  Object.assign(values,{damageType:'physical',skillId:id,isMinion:true,actor:{kind:'minion',id:ally.id,ownerId:'player'},chain:0,projectileSpeed:1});return values;
+  Object.assign(values,{damageType:def?values.damageType:'physical',skillId:id,isMinion:true,actor:{kind:'minion',id:ally.id,ownerId:'player'},chain:0,projectileSpeed:1});return values;
  }
- const s=classStats(run),m=s.m,b=run.classState.combat,attack=id==='lightning',minion=id==='minion',physical=['orbit','lightning','minion'].includes(id),elemental=['bolt','nova'].includes(id),projectile=['bolt','lightning','minion'].includes(id);
- let increased=(m.damage||0)+(physical?(m.physicalDamage||0):0)+(elemental?(m.elementalDamage||0):0)+(id==='bolt'?(m.coldDamage||0):id==='nova'?(m.fireDamage||0):0)+(attack?(m.attackDamage||0):0)+(projectile?(m.projectileDamage||0):0)+(m.areaDamage||0)+(has(run,36017)?.3:0);
+ const typedElement=def&&['fire','cold','lightning'].includes(values.damageType)?values.damageType:id==='bolt'?'cold':id==='nova'?'fire':null;
+ const s=classStats(run),m=s.m,b=run.classState.combat,attack=def?def.tags.includes('attack'):id==='lightning',minion=def?def.tags.includes('minion'):id==='minion',physical=def?values.damageType==='physical':['orbit','lightning','minion'].includes(id),elemental=def?['fire','cold','lightning'].includes(values.damageType):['bolt','nova'].includes(id),projectile=def?def.tags.includes('projectile'):['bolt','lightning','minion'].includes(id);
+ let increased=(m.damage||0)+(physical?(m.physicalDamage||0):0)+(elemental?(m.elementalDamage||0):0)+(typedElement?(m[typedElement+'Damage']||0):0)+(attack?(m.attackDamage||0):0)+(projectile?(m.projectileDamage||0):0)+(m.areaDamage||0)+(has(run,36017)?.3:0);
  if(minion)increased=(m.minionDamage||0)+(has(run,10099)?.3:0)+(has(run,36017)?.3:0);
- const spellIncrease=(m.spellDamage||0)+gear(run,'spellDamage');
+ const spellIncrease=(m.spellDamage||0)+gear(run,'spellDamage')+(run.mode==='waves'?s.intelligence*.002:0);
  increased+=attack?spellIncrease*Math.max(0,gear(run,'arcaneMight')):spellIncrease;
- increased+=(physical?gear(run,'physicalDamage'):0)+(elemental?gear(run,'elementalDamage'):0)+(id==='bolt'?gear(run,'coldDamage'):id==='nova'?gear(run,'fireDamage'):0);
+ increased+=(physical?gear(run,'physicalDamage'):0)+(elemental?gear(run,'elementalDamage'):0)+(typedElement?gear(run,typedElement+'Damage'):0);
  if(recent(run,'shocked'))increased+=gear(run,'recentShockDamage');
  if(run.player.ailments.ignite?.until>run.time)increased+=gear(run,'ignitedDamage');
  if(attack&&has(run,31700))increased+=m.fortifiedAttackDamage||0;
  if(has(run,61072))increased+=effectiveChargeCount(run,'endurance')*.05;
- if(has(run,922))increased+=((m.mana||0)+.3)*.3;
+ if(has(run,922))increased+=((m.mana||0)+(run.mode==='waves'?(m.energyShield||0):0)+.3)*.3;
  if(!minion&&b.adrenalineUntil>run.time)increased+=1;
  if(!minion)increased+=stolenStat(run,'damage')+(elemental?nebulisIncrease(run,s):0);
  let more=has(run,59920)&&!minion?1.4:1;
@@ -283,6 +290,7 @@ export function classSkillModifiers(run,id,values,ally=run.player){
  if(attack&&b.rage>0)more*=1+b.rage*.01*(has(run,57560)?1.5:1);
  const baseIncrease=(run.upgrades.might||0)*.2+(Number(run._bonuses?.damage)||0)+gear(run,'damage')-stolenStat(run,'damage');
  values.increasedDamageTotal=baseIncrease+increased;
+ const supportBaseDamage=def?values.damage/Math.max(.001,1+baseIncrease):0;
  values.damage*=Math.max(0,1+baseIncrease+increased)/(1+baseIncrease)*more;
  if(attack&&run.equipment.weapon?.localModifiers)values.damage*=1+(run.equipment.weapon.localModifiers.physicalDamage||0);
  let rate=(attack?(m.attackSpeed||0):(m.castSpeed||0))+(has(run,36017)?.03*b.auras*(1+(m.auraEffect||0)):0)+(has(run,10099)?.02*b.auras*(1+(m.auraEffect||0)):0)+(has(run,10099)&&b.offeringUntil>run.time?.1:0);
@@ -298,7 +306,7 @@ export function classSkillModifiers(run,id,values,ally=run.player){
  if(id!=='nova')values.cooldown/=Math.max(.1,1+rate)*(has(run,51462)?1.5:1)*tailwind*Math.max(.001,ally.kind==='totem'?1:classActionSpeed(run));
  values.area*=Math.sqrt(1+(!minion?gear(run,'uniqueArea'):0)+(m.area||0)+((has(run,11490)||has(run,10099))&&recent(run,'consumed')?.3:0));
  if(projectile)values.projectiles+=(has(run,26067)?2:0)+(has(run,34567)?1:0);
- values.chain=projectile?((has(run,61627)?1:0)+(has(run,36072)?1:0)):0;
+ values.chain=(def?(values.chain||0):0)+((projectile||def?.tags.includes('chain'))?((has(run,61627)?1:0)+(has(run,36072)?1:0)):0);
  values.projectileSpeed=1+(m.projectileSpeed||0);
  const power=effectiveChargeCount(run,'power');
  if(id!=='nova'){
@@ -306,17 +314,20 @@ export function classSkillModifiers(run,id,values,ally=run.player){
   values.critChance*=1+(m.critChance||0)+power*.5+(has(run,53884)?Math.min(s.strength,s.intelligence)*.01:0);
   values.critMultiplier+=(m.critMultiplier||0)+(has(run,40276)?.08*power:0)+(has(run,47058)&&effectiveChargeCount(run,'frenzy')===0?1:0)+(has(run,17315)?Math.min(1,run.enemies.filter(e=>e.hp>0&&nearby(run,e)).length*.1):0);
  }
+ if(def?.tags.includes('dot'))values.nativeDotDamage=values.damage;
  if(id!=='nova'){
-  const mainTypedIncrease=(physical?(m.physicalDamage||0)+gear(run,'physicalDamage'):0)+(elemental?(m.elementalDamage||0)+gear(run,'elementalDamage')+nebulisIncrease(run,s):0)+(id==='bolt'?(m.coldDamage||0)+gear(run,'coldDamage'):id==='nova'?(m.fireDamage||0)+gear(run,'fireDamage'):0);
+  const mainTypedIncrease=(physical?(m.physicalDamage||0)+gear(run,'physicalDamage'):0)+(elemental?(m.elementalDamage||0)+gear(run,'elementalDamage')+nebulisIncrease(run,s):0)+(typedElement?(m[typedElement+'Damage']||0)+gear(run,typedElement+'Damage'):0);
   const sharedIncrease=baseIncrease+increased-mainTypedIncrease;
-  values.components={[attack?'physical':id==='bolt'?'cold':'physical']:values.damage};
+  values.components={[def?values.damageType:attack?'physical':id==='bolt'?'cold':'physical']:values.damage};
+  if(def)values.supportDamageByType={};
   for(const type of ['fire','cold','lightning']){
+   if(def)values.supportDamageByType[type]=supportBaseDamage*Math.max(0,1+sharedIncrease+(attack?gear(run,'elementalAttackDamage'):0)+(m.elementalDamage||0)+gear(run,'elementalDamage')+(m[type+'Damage']||0)+gear(run,type+'Damage')+nebulisIncrease(run,s))*more*(b.unboundUntil>run.time&&!elemental?2:1);
    const added=gear(run,(attack?'added':'addedSpell')+type[0].toUpperCase()+type.slice(1));
    if(added)values.components[type]=(values.components[type]||0)+added*Math.max(0,1+sharedIncrease+(attack?gear(run,'elementalAttackDamage'):0)+(m.elementalDamage||0)+gear(run,'elementalDamage')+(m[type+'Damage']||0)+gear(run,type+'Damage')+nebulisIncrease(run,s))*more*(b.unboundUntil>run.time&&!elemental?2:1);
   }
   values.damage=Object.values(values.components).reduce((a,b)=>a+b,0);
  }
- values.damageType=id==='bolt'?'cold':id==='nova'?'fire':'physical';values.skillId=id;values.isAttack=attack;values.isMinion=minion;
+ values.damageType=def?values.damageType:id==='bolt'?'cold':id==='nova'?'fire':'physical';values.skillId=id;values.isAttack=attack;values.isMinion=minion;
  return values;
 }
 
@@ -343,7 +354,7 @@ export function classIncomingDamage(run,damage,{type='physical',hit=true,spell=f
  if(!spell&&has(run,8419)&&run.equipment.shield)block=.5+(s.m.block||0);
  if(has(run,39728)&&recent(run,spell?'cast':'attacked'))block+=.25;
  if(!spell&&gear(run,'cannotBlockAttacks'))block=0;
- if(hit&&!cannotBlock&&!selfHit&&random()<Math.min(.75,block)){b.blockUntil=run.time+.35/(1+(s.m.blockRecovery||0));p.energyShield=Math.min(p.maxEnergyShield,p.energyShield+s.armour*gear(run,'aegisRecovery'));return 0;}
+ if(hit&&!cannotBlock&&!selfHit&&random()<Math.min(.75,block)){b.blockUntil=run.time+.35/(1+(s.m.blockRecovery||0));recoverInstant(run,s.armour*gear(run,'aegisRecovery'),'energyShield');return 0;}
  if(hit&&!selfHit&&random()<.15*(b.elusive||0))return 0;
  // Adapted accuracy/evasion: spells never miss; Kaom's Roots explicitly disables attack evasion.
  if(hit&&!spell&&!selfHit&&!has(run,35448)){
@@ -400,7 +411,8 @@ export function classIncomingDamage(run,damage,{type='physical',hit=true,spell=f
   if(run.sentinel?.hp>0&&has(run,4494)){const share=Math.min(run.sentinel.hp,damage*.2);run.sentinel.hp-=share;damage-=share;}
  }
  const shield=Math.min(p.energyShield,damage);p.energyShield-=shield;damage-=shield;
- if(has(run,922)){const mana=Math.min(p.mana,damage*.1);p.mana-=mana;damage-=mana;}
+ // Wave ES already absorbs all incoming damage; the original secondary resource share is redundant.
+ if(has(run,922)&&run.mode!=='waves'){const mana=Math.min(p.mana,damage*.1);p.mana-=mana;damage-=mana;}
  if(has(run,27604)&&p.hp-damage>0&&p.hp-damage<=p.maxHp*.5&&p.hp>p.maxHp*.5&&!(b.adrenalineUntil>run.time)){
   b.adrenalineUntil=run.time+20;b.pendingRecovery=p.maxHp*.25;p.ailments={};p.curses=[];
  }
@@ -409,7 +421,7 @@ export function classIncomingDamage(run,damage,{type='physical',hit=true,spell=f
 function leech(run,amount){
  if(!(amount>0))return;
  const b=run.classState.combat,instant=has(run,29630)?.3:0;
- heal(run,amount*instant);b.leech.push({remaining:Math.min(run.player.maxHp*(has(run,10143)?.2:.1),amount*(1-instant)),rate:run.player.maxHp*.02*(1+(classStats(run).m.leechRate||0))});b.leech=b.leech.slice(-100);
+ const capped=Math.min(run.player.maxHp*(has(run,10143)?.2:.1),amount);heal(run,capped*instant);b.leech.push({remaining:capped*(1-instant),rate:run.player.maxHp*.02});b.leech=b.leech.slice(-100);
 }
 // Hit and ailment ownership stay with the acting entity; kill attribution is classified separately.
 export function classActor(context={}){return context.actor||{kind:context.isTotem?'totem':context.isMinion?'minion':'player',ownerId:'player'};}
@@ -418,7 +430,7 @@ export function classKillActor(context={}){
  // The source-backed ignite kill exception does not change hits, poison or the ailment owner.
  return context.isDot&&context.ailment==='ignite'&&actor.ownerId==='player'&&['minion','totem','proxy'].includes(actor.kind)?{kind:'player',ownerId:'player'}:actor;
 }
-export function actorOrigin(run,actor){return actor.kind==='player'?run.player:[...run.minions,run.mercenary,run.sentinel,...(run.totems||[]),...(run.mercenaryMinions||[])].find(a=>a?.id===actor.id);}
+export function actorOrigin(run,actor){return actor.kind==='player'?run.player:[...run.minions,...(run.skillMinions||[]),run.mercenary,run.sentinel,...(run.totems||[]),...(run.mercenaryMinions||[])].find(a=>a?.id===actor.id);}
 const elementalType=t=>['fire','cold','lightning'].includes(t);
 export function classHit(run,enemy,damage,context={}){
  const actor=classActor(context),personal=actor.kind==='player',skillOwner=personal||actor.kind==='totem'||actor.kind==='proxy';
@@ -481,6 +493,7 @@ export function classHit(run,enemy,damage,context={}){
   if(component==='physical'&&!isDot&&enemy.armour)value*=1-Math.min(.9,enemy.armour/(enemy.armour+5*Math.max(.001,value)));
   if(elementalType(component)&&has(run,40059)&&nearby(run,enemy))value*=1.16;
   let resistance=enemy.resistances?.[component]||0;
+  if(!isDot)resistance-=context.penetration?.[component]||0;
   if(has(run,27096)&&['cold','chaos'].includes(component)&&nearby(run,enemy))resistance-=.2;
   if(has(run,61355)&&component==='fire'&&isDot&&run._stationary>0&&nearby(run,enemy))resistance=-.2;
   if(enemy.exposure?.type===component&&enemy.exposure.until>run.time)resistance-=enemy.exposure.amount;
@@ -518,13 +531,13 @@ export function classHit(run,enemy,damage,context={}){
  const chill=own(40810)||(ailmentBase.cold||0)>0;
  const freeze=unbound||((ailmentBase.cold||0)>0&&(critical||random()<(skillOwner?m.freeze||0:0)));
  const inflicted=[],durationScale=Math.max(.01,1+(skillOwner?m.ailmentDuration||0:0)+itemGear('ailmentDuration'));
- if(ignite){
+ if(ignite&&!context.noElementalAilments){
   if(own(33645)){enemy.scorchStacks=Math.min(2,(enemy.scorchStacks||0)+1);setEnemyTimer(run,enemy,'scorchUntil',run.time+4*durationScale);enemy.scorchActor=actor;inflicted.push('scorch');}
   else {const dps=(own(53123)||unbound?Object.values(ailmentBase).reduce((a,b)=>a+b,0):ailmentBase.fire||0)*.9*(skillOwner?1+(m.fireDot||0):1);applyAilment(enemy,'ignite',{power:dps,actor,until:run.time+4*(durationScale+(skillOwner?gear(run,'igniteDuration'):0))},run.time);inflicted.push('ignite');if(personal)eyeIgnited(run,random);else if(mercenary&&itemGear('eyeSelfHit'))classAllyDamage(run,mercenary,itemGear('eyeSelfHit'),{type:'fire',selfHit:true,cannotBlock:true,random});}
  }
- if(shock){if(personal)b.shocked=run.time;let power;if(own(31364)){enemy.shockStacks=Math.min(50,(enemy.shockStacks||0)+1);power=.02*enemy.shockStacks;}else power=(own(27038)?.25:.1)*(1+(skillOwner?(m.shockEffect||0)+gear(run,'shockEffect'):0));applyAilment(enemy,'shock',{power,actor,until:run.time+2*durationScale},run.time);inflicted.push('shock');}
- if(chill){enemy.chillAppliedAt=run.time;enemy.chillActor=actor;enemy.chill=2*durationScale;enemy.chillEffect=own(40810)?Math.min(.4,.25*(1+(m.chillEffect||0))):.25;inflicted.push('chill');}
- if(freeze){
+ if(shock&&!context.noElementalAilments){if(personal)b.shocked=run.time;let power;if(own(31364)){enemy.shockStacks=Math.min(50,(enemy.shockStacks||0)+1);power=.02*enemy.shockStacks;}else power=(own(27038)?.25:.1)*(1+(skillOwner?(m.shockEffect||0)+gear(run,'shockEffect'):0));applyAilment(enemy,'shock',{power,actor,until:run.time+2*durationScale},run.time);inflicted.push('shock');}
+ if(chill&&!context.noElementalAilments){enemy.chillAppliedAt=run.time;enemy.chillActor=actor;enemy.chill=2*durationScale;enemy.chillEffect=own(40810)?Math.min(.4,.25*(1+(m.chillEffect||0))):.25;inflicted.push('chill');}
+ if(freeze&&!context.noElementalAilments){
   if(enemy.hoarfrostUntil<=run.time)enemy.hoarfrost=0;
   // Freeze threshold is adapted to survivor life totals; original Warden minimum is two seconds.
   const duration=(unbound?Object.values(ailmentBase).reduce((a,b)=>a+b,0):ailmentBase.cold||0)/enemy.maxHp*6*(1+(enemy.hoarfrost||0)*.2)*durationScale;
@@ -534,7 +547,7 @@ export function classHit(run,enemy,damage,context={}){
  if(own(55509)&&!unbound){for(const ailment of inflicted){if(run.time-(b[`fury_${ailment}`]??-1e9)>=.2){b.fury++;b[`fury_${ailment}`]=run.time;}}if(b.fury>=100){b.fury=0;b.unboundUntil=run.time+10;}}
  if(personal){
   leech(run,damage*((isAttack?(m.leech||0)+gear(run,'attackLeech'):0)+gear(run,'leech')));
-  if(isAttack&&gear(run,'attackManaLeech'))(b.manaLeech||=[]).push({remaining:damage*gear(run,'attackManaLeech'),rate:run.player.maxMana*.02});
+  if(isAttack&&gear(run,'attackManaLeech')){if(run.mode==='waves')(b.esLeech||=[]).push({remaining:Math.min(run.player.maxEnergyShield*.1,damage*gear(run,'attackManaLeech')),rate:run.player.maxEnergyShield*.02});else (b.manaLeech||=[]).push({remaining:damage*gear(run,'attackManaLeech'),rate:run.player.maxMana*.02});}
   if(run.player.ailments.ignite?.until>run.time&&gear(run,'ignitedFireLeech'))leech(run,(dealtComponents.fire||0)*gear(run,'ignitedFireLeech'));
  }
  else if(mercenary&&currentAllyIgnite(run,mercenary)&&itemGear('ignitedFireLeech')){const amount=(dealtComponents.fire||0)*itemGear('ignitedFireLeech');if(amount>0)mercenary.combat.leech.push({remaining:amount,rate:mercenary.maxHp*.02});}
@@ -556,11 +569,11 @@ export function classKilled(run,enemy,damageEnemy,random=()=>rng(run)){
  if(mercenary)mercenary.mana=Math.min(mercenary.maxMana,mercenary.mana+allyGear(mercenary,'manaOnKill'));
  const cursedNearby=gear(run,'asenath')&&run.corpses.some(c=>c.until>run.time&&c.curses?.some(curse=>curse.until>run.time&&ownedAilment(curse.actor))&&Math.hypot(c.x-enemy.x,c.y-enemy.y)<=100);
  if(personal&&gear(run,'daresso')){b.endurance=Math.min(maxChargeCount(run,'endurance'),b.endurance+1);b.enduranceUntil=run.time+10;}
- if(personal)run.player.mana=Math.min(run.player.maxMana,run.player.mana+gear(run,'manaOnKill'));
+ if(personal){if(run.mode==='waves')recoverInstant(run,gear(run,'manaOnKill')*.2,'energyShield');else run.player.mana=Math.min(run.player.maxMana,run.player.mana+gear(run,'manaOnKill'));}
  if(personal&&rng(run)<gear(run,'frenzyChargeOnKill')){b.frenzy=Math.min(has(run,47058)?2:3,b.frenzy+1);b.frenzyUntil=run.time+10;}
  if(personal){b.killed=run.time;if(enemy.elite||enemy.kind==='boss')b.rareKilled=run.time;}
  b.flaskCharges=Math.min(flaskSpec(run).capacity,b.flaskCharges+1*(1+(classStats(run).m.flaskCharges||0)));
- if(personal&&has(run,55867)){const amount=.01*b.masteries.length;heal(run,run.player.maxHp*amount);run.player.mana=Math.min(run.player.maxMana,run.player.mana+run.player.maxMana*amount);run.player.energyShield=Math.min(run.player.maxEnergyShield,run.player.energyShield+run.player.maxEnergyShield*amount);}
+ if(personal&&has(run,55867)){const amount=.01*b.masteries.length;heal(run,run.player.maxHp*amount);run.player.mana=Math.min(run.player.maxMana,run.player.mana+run.player.maxMana*amount);recoverInstant(run,run.player.maxEnergyShield*amount*(run.mode==='waves'?1.2:1),'energyShield');}
  if(personal&&has(run,19598))heal(run,run.player.maxHp*.005*(enemy.poisons?.length||0));
  if(personal&&has(run,1697)&&b.flaskUntil>run.time&&enemy.poisons?.length){for(const other of run.enemies){if(other!==enemy&&enemyTargetable(other)&&Math.hypot(other.x-enemy.x,other.y-enemy.y)<=60)(other.poisons||=[]).push({...enemy.poisons[0],until:run.time+2,appliedAt:run.time});}}
  const explosions=[];
@@ -654,9 +667,11 @@ export function classTick(run,dt,{damageEnemy,projectile,skillStats}={}){
  if(has(run,51101)){b.flaskTimer=(b.flaskTimer||0)+dt;if(b.flaskTimer>=3-1e-8){b.flaskTimer-=3;b.flaskCharges=Math.min(flaskSpec(run).capacity,b.flaskCharges+3*(1+(s.m.flaskCharges||0)));}}
  tickFlask(run,s.m.flaskDuration||0);
  p.mana=Math.min(p.maxMana,p.mana+p.maxMana*.018*(1+(s.m.manaRegen||0)+(b.arcaneUntil>run.time?.3*(1+(s.m.arcaneEffect||0)):0))*dt+(has(run,61259)&&recent(run,'exposed')?p.maxMana*.01*dt:0));
- if(!recent(run,'lastHit',2))p.energyShield=Math.min(p.maxEnergyShield,p.energyShield+p.maxEnergyShield*.2*dt);
- for(const l of b.leech){const gain=Math.min(l.remaining,l.rate*dt);l.remaining-=gain;heal(run,gain);}
- for(const l of b.manaLeech||[]){const gain=Math.min(l.remaining,l.rate*dt);l.remaining-=gain;p.mana=Math.min(p.maxMana,p.mana+gain);}b.manaLeech=(b.manaLeech||[]).filter(l=>l.remaining>0).slice(-100);
+ if(run.mode==='waves'){p.mana=0;p.maxMana=0;delete b.manaLeech;}
+ if(p.hp>0&&!recent(run,'lastHit',2)){const rate=run.mode==='waves'?Math.min(.3,.2*(1+(s.m.manaRegen||0)+gear(run,'manaRegen')+(run.shrineBuff?.type==='recharge'?.5:0))+(has(run,61259)&&recent(run,'exposed')?.01:0)):.2;p.energyShield=Math.min(p.maxEnergyShield,p.energyShield+p.maxEnergyShield*rate*dt);}
+ tickLeech(run,b.leech,dt,{multiplier:1+(s.m.leechRate||0)});
+ if(run.mode==='waves'){tickLeech(run,b.esLeech||[],dt,{resource:'energyShield',cap:.1});b.esLeech=(b.esLeech||[]).filter(l=>l.remaining>0).slice(-100);}
+ if(run.mode!=='waves'){for(const l of b.manaLeech||[]){const gain=Math.min(l.remaining,l.rate*dt);l.remaining-=gain;p.mana=Math.min(p.maxMana,p.mana+gain);}b.manaLeech=(b.manaLeech||[]).filter(l=>l.remaining>0).slice(-100);}
  b.leech=b.leech.filter(l=>l.remaining>0&&(has(run,10143)||p.hp<p.maxHp));
  run.corpses=run.corpses.filter(c=>c.until>run.time);
  if((run.classState.ascendancyId==='Necromancer'||has(run,10099))&&run.corpses.length&&!recent(run,'consumed',4)){run.corpses.shift();b.consumed=run.time;b.offeringUntil=run.time+4;}
@@ -703,12 +718,14 @@ export function classTick(run,dt,{damageEnemy,projectile,skillStats}={}){
   for(const item of Object.values(run.equipment))if(item?.rarity==='unique'&&((has(run,25944)&&['weapon','shield','offhand','quiver'].includes(item.slot))||(has(run,32669)&&item.slot==='amulet')))ally.equipment[item.slot]=structuredClone(item);
   ally.combat||={frenzy:0,leech:[]};ally.ailments||={};
   if(ally.combat.frenzyUntil<=run.time)ally.combat.frenzy=0;
-  const maxMana=50+allyGear(ally,'mana')+allyGear(ally,'intelligence')/2;ally.mana=Math.min(maxMana,(ally.mana||0)+Math.max(0,maxMana-(ally.maxMana||0)));ally.maxMana=maxMana;
+  const maxMana=run.mode==='waves'?0:50+allyGear(ally,'mana')+allyGear(ally,'intelligence')/2;ally.mana=Math.min(maxMana,(ally.mana||0)+Math.max(0,maxMana-(ally.maxMana||0)));ally.maxMana=maxMana;
   const max=150*(1+(s.m.mercenaryLife||0))+allyGear(ally,'maxHp')+allyGear(ally,'strength')/2;ally.hp=Math.min(max,ally.hp+(ally.hp>0?Math.max(0,max-ally.maxHp):0));ally.maxHp=max;
   if(!run.mercenaryMinions.length)run.mercenaryMinions.push({id:run._nextId++,ownerId:ally.id,kind:'mercenaryMinion',x:ally.x+20,y:ally.y,hp:60,maxHp:60,shotTimer:0,radius:9,color:'#d7c29a'});
   for(const minion of run.mercenaryMinions){const max=60*(1+(s.m.mercenaryLife||0));minion.hp=Math.min(max,minion.hp+(minion.hp>0?Math.max(0,max-minion.maxHp):0));minion.maxHp=max;}
  }
- for(const ally of [...run.minions,run.mercenary,run.sentinel,...run.totems,...run.mercenaryMinions].filter(Boolean)){
+ for(const ally of [...run.minions,...(run.skillMinions||[]),run.mercenary,run.sentinel,...run.totems,...run.mercenaryMinions].filter(Boolean)){
+  // Temporary raging spirits own movement, lifetime and attacks in the expanded skill loop.
+  if((run.skillMinions||[]).includes(ally))continue;
   if(ally.life!=null)ally.life-=dt;
   if(ally.hp<=0){ally.respawn=(ally.respawn||0)+dt;if(ally.respawn>=5){ally.hp=ally.maxHp;ally.respawn=0;}else continue;}
   const buffs=refreshClassAlly(run,ally);ally.hp=Math.min(ally.maxHp,ally.hp+buffs.regen*dt);
@@ -774,8 +791,8 @@ export function classAllyStats(run,ally){
  let moreDamage=(1+(ally.combat?.frenzy||0)*.04)*(minion&&has(run,54159)?1.1:1)*((merc||mercMinion)&&has(run,25944)?1+.08*uniqueCount:1);
  if(has(run,11490)&&run.corpses.some(e=>nearby(run,e))&&close)moreDamage*=1.1;
  const castRate=allyGear(ally,'castSpeed')+(minion?m.minionCastSpeed||0:0)+((merc||mercMinion)?m.mercenaryCastSpeed||0:0)+aura*.03*(b.auras||1)+(minion&&b.offeringUntil>run.time?.2:0)+(close&&has(run,10099)?.02*(b.auras||1)*auraEffect:0);
- const armour=allyGear(ally,'armour')+(close&&has(run,42264)?s.maxMana*b.reservedFraction*.25:0)+(close&&has(run,13374)&&recent(run,'impaled')?1000:0);
- const energyShield=(ally.baseEnergyShield||0)+allyGear(ally,'energyShield')+(close&&has(run,42264)?s.maxMana*b.reservedFraction*.1:0);
+ const armour=allyGear(ally,'armour')+(close&&has(run,42264)?(run.mode==='waves'?(34+6*run.level+s.intelligence/2)*.25:s.maxMana*b.reservedFraction*.25):0)+(close&&has(run,13374)&&recent(run,'impaled')?1000:0);
+ const energyShield=(ally.baseEnergyShield||0)+allyGear(ally,'energyShield')+(close&&has(run,42264)?(run.mode==='waves'?(34+6*run.level+s.intelligence/2)*.1:s.maxMana*b.reservedFraction*.1):0);
  const regen=allyGear(ally,'regen')+(ground?(ally.maxHp||0)*.05:0);
  const resistances=Object.fromEntries(['fire','cold','lightning','chaos'].map(type=>[type,clamp(allyGear(ally,type+'Resistance')+(elementalType(type)&&aura?.3:0),-.6,Math.min(.9,.75+allyGear(ally,'max'+type[0].toUpperCase()+type.slice(1)+'Resistance')))]));
  const elementalDamage=allyGear(ally,'elementalPerResistance')*Object.entries(resistances).reduce((n,[t,v])=>n+(elementalType(t)?Math.max(0,v*100-75):0),0);
@@ -813,8 +830,20 @@ export function classAllyDamage(run,ally,amount,{type='physical',components=null
  if(hit&&ally.kind==='mercenary'&&has(run,1564)&&ally.hp<run.player.hp)ally.recoup.push({remaining:amount*.4,rate:amount*.1});
 }
 
-export function openAscendancy(run){if(['playing','paused'].includes(run.phase)&&run.classState?.ascendancyPoints>0)run.phase='ascendancy';return run;}
+export function openAscendancy(run){if((['playing','paused'].includes(run.phase)||run.mode==='waves'&&run.phase==='intermission')&&run.classState?.ascendancyPoints>0)run.phase='ascendancy';return run;}
 
-export function classSkillUsed(run,id){if(!run.classState)return;const b=run.classState.combat;if(id==='minion')return;if(id==='lightning')b.attacked=run.time;else b.cast=run.time;if(has(run,24848)){b.galeInstances=(b.galeInstances||[]).filter(until=>until>run.time);b.galeInstances.push(run.time+4);if(b.galeInstances.length>10)b.galeInstances.shift();b.gale=b.galeInstances.length;}}
+export function classSkillUsed(run,id){if(!run.classState)return;const b=run.classState.combat;if(id==='minion'||run.mode==='waves'&&ACTIVE_SKILLS[id]?.tags.includes('minion'))return;if(id==='lightning'||run.mode==='waves'&&ACTIVE_SKILLS[id]?.tags.includes('attack'))b.attacked=run.time;else b.cast=run.time;if(has(run,24848)){b.galeInstances=(b.galeInstances||[]).filter(until=>until>run.time);b.galeInstances.push(run.time+4);if(b.galeInstances.length>10)b.galeInstances.shift();b.gale=b.galeInstances.length;}}
 
 export function classAfterPlayerHit(run){const b=run.classState?.combat;if(b?.pendingRecovery){if(run.player.hp>0)heal(run,b.pendingRecovery);b.pendingRecovery=0;}}
+
+// Source stats stay immutable. Modern UI receives explicit conversion text instead of dead resource promises.
+export function getAdaptedNotableStats(run,node){
+ const lines=node?.stats||[];if(run?.mode!=='waves')return [...lines];
+ if(String(node?.id)==='42264')return ['Адаптация без резервирования: герой и ближайшие союзники получают броню, равную 25%, и ES, равный 10% величины (34 + 6 × уровень + INT/2).'];
+ if(String(node?.id)==='61259')return [lines[0],'Адаптация: после недавнего наложения Exposure скорость перезарядки ES повышается на 1% максимального ES/с; общий потолок перезарядки 30%/с.'];
+ if(String(node?.id)==='922')return ['Адаптация: 30% увеличения максимального ES. Обычный ES уже поглощает входящий урон; замена исходного переноса ресурса не даёт дополнительного снижения урона.','Transfiguration of Mind: 30% от увеличения максимального ES также увеличивает урон.'];
+ if(String(node?.id)==='55867')return [lines[0],lines[1],lines[2],'Адаптация: дополнительно восстановить 0,2% максимального ES при убийстве за тип мастерства. Мгновенное восстановление HP и ES ограничено 10% соответствующего максимума/с.'];
+ const adapted=lines.map(raw=>raw.replace(/Mana Regeneration Rate/gi,'Energy Shield Recharge Rate (адаптация)').replace(/([\d.]+)% of Damage taken from Mana before Life/gi,'$1% попадания направляется в существующий энергощит (адаптация)').replace(/([\d.]+)% of Attack Damage Leeched as Mana/gi,'$1% урона атак похищается как энергощит; потолок 10% ES/с (адаптация)').replace(/Recover ([\d.]+) Mana on Kill/gi,(_,n)=>`Восстановить ${Number(n)*.2} ES при убийстве (адаптация)`).replace(/\+([\d.]+) to (?:maximum )?Mana/gi,(_,n)=>`+${Number(n)*.2} к энергощиту (адаптация)`).replace(/Mana/gi,'Energy Shield (адаптация)').replace(/([\d.]+)% of your Life is Reserved/gi,'Резервирование удалено; бонусы ауры сохранены (адаптация)').replace(/Reservation[^\n]*/gi,'Без резервирования; бонус ауры сохранён (адаптация)'));
+ if(node?.id==='55146')adapted.push('Адаптация: пассивное восстановление ограничено 8% HP/с; общее непрерывное — 25% HP/с.');
+ return adapted;
+}

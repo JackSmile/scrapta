@@ -1,3 +1,10 @@
+import {ACTIVE_SKILLS,SUPPORT_GEMS,compatibleSupports,applyGemSupports} from './gem-catalog.mjs';
+export {ACTIVE_SKILLS,SUPPORT_GEMS,compatibleSupports};
+import * as systems from './run-systems.mjs';
+export {setActiveSkill,linkSupport,unlinkSupport,nextWave,continueEndless,finishRun,useLifeFlask,dash,activateShrine,WAVE_MODIFIERS} from './run-systems.mjs';
+import {expandedSkillBase,EXPANDED_BASE,tickExpandedSkills} from './expanded-skills.mjs';
+import {beginRecoveryFrame,recoverContinuous} from './recovery.mjs';
+export {getAdaptedNotableStats} from './classes.mjs';
 import {initEncounters,tickEncounters,enemyTargetable,prepareEncounterDamage,proximityBlocks,recordEncounterKill,BOSS_SCHEDULE} from './encounters.mjs';
 import {rollUnique,combatState,flaskSpec,assignRareModifiers,stolenStat,rawGear,legacyResistances,nebulisIncrease} from './uniques.mjs';
 export {uniqueSummary,RARE_MODIFIERS,UNIQUE_IDS,makeUnique} from './uniques.mjs';
@@ -28,19 +35,22 @@ export const UPGRADES = Object.fromEntries([
   ...(compatible ? { compatible: Object.freeze(compatible) } : {}),
 })]));
 
+Object.assign(UPGRADES,Object.fromEntries(Object.entries(ACTIVE_SKILLS).filter(([id])=>!UPGRADES[id])),Object.fromEntries(Object.entries(SUPPORT_GEMS).filter(([id])=>!UPGRADES[id])));
+const LEGACY_UPGRADES=new Set(['bolt','orbit','nova','lightning','minion','might','haste','vitality','magnet','stride','regen','infused','burning','volley','unleash','minion_damage','pierce','area','critical']);
+
 export const CHARACTERS = [
   { id: 'warden', name: 'Chieftain', title: 'Хранитель последнего огня', description: 'Постоянная Righteous Fire обжигает врагов вблизи. Дополнительное восстановление компенсирует собственное горение.', weapon: 'nova', color: '#ffad64' },
   { id: 'witch', name: 'Elementalist', title: 'Повелительница зимней сферы', description: 'Winter Orb автоматически стреляет в ближайшие цели и замедляет врагов ледяными попаданиями.', weapon: 'bolt', color: '#a7dfff' },
   { id: 'seer', name: 'Necromancer', title: 'Голос призрачного легиона', description: 'Raise Spectre призывает союзника: он следует за героем и атакует самостоятельно.', weapon: 'minion', color: '#a4e8ce' },
 ];
 
-export function createRun({ seed = 1, character, classId, bonuses = {} } = {}) {
-  const useClass = classId !== undefined;
+export function createRun({ seed = 1, character, classId, mode = 'timed', startingSkill, bonuses = {} } = {}) {
+  const useClass = classId !== undefined || mode === 'waves';
   const chosenClass = CLASSES.find(c => c.id === classId) || CLASSES.find(c => c.id === 'witch');
   character ||= useClass ? ({marauder:'warden',templar:'seer'}[chosenClass.id] || 'witch') : 'warden';
   const hero = CHARACTERS.find(item => item.id === character) || CHARACTERS[0];
   const run = {
-    phase: 'playing', time: 0, seed, character: hero.id,
+    phase: 'playing', mode, time: 0, seed, character: hero.id,
     player: { x: 0, y: 0, hp: 120, maxHp: 120, speed: 225, radius: 12, invulnerable: 0, facingX: 1, facingY: 0 },
     enemies: [], projectiles: [], gems: [], effects: [], texts: [], minions: [],
     links: {}, equipment: { weapon: null, body: null, flask: null, belt: null, ring: null }, loot: [], pendingItem: null,
@@ -56,15 +66,21 @@ export function createRun({ seed = 1, character, classId, bonuses = {} } = {}) {
     initEncounters(run);
     Object.defineProperty(run, '_resumeProgress', {value:offerLevel, enumerable:false});
   }
+  if (mode === 'waves') {
+    const starter = ACTIVE_SKILLS[startingSkill] ? startingSkill : chosenClass.weapon;
+    run.upgrades = {[starter]:1,...(chosenClass.id==='marauder'?{regen:1}:{})};
+    initializeWaveSystemsAfterClass(run,starter);
+  }
   const values = stats(run);
   run.player.maxHp = values.maxHp;
   run.player.hp = values.maxHp;
   run.player.speed = values.speed;
   return run;
 }
+function initializeWaveSystemsAfterClass(run,starter){systems.initializeWaveSystems(run,starter);refreshClassResources(run,true);}
 const TAU = Math.PI * 2;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const weaponLevel = (run, id) => Math.min(6, Math.max(0, run.upgrades[id] || 0));
+const weaponLevel = (run, id) => run.mode==='waves' && !run.activeSkills.includes(id) ? 0 : Math.min(6, Math.max(0, run.upgrades[id] || 0));
 
 function random(run) {
   run._rng = (Math.imul(run._rng, 1664525) + 1013904223) >>> 0;
@@ -195,6 +211,7 @@ function projectile(run, origin, target, { hostile = false, damage = 1, color, s
   run.projectiles.push({
     id: run._nextId++, kind: hostile ? 'hex' : 'bolt', x: origin.x, y: origin.y,
     vx: Math.cos(direction) * speed, vy: Math.sin(direction) * speed,
+    nextSparkTurn:context.spark?run.time+.35:undefined, skillId:context.skillId, type:context.type, source:context.actor?.kind||'player', canReturn:context.canReturn||false,
     radius: hostile ? 6 : radius, element, splashRadius, color: color || (hostile ? '#ed8a9e' : UPGRADES.bolt.color),
     life: hostile ? 6 : 1.5, damage, pierce, hitIds: [], context, chain:context.chain || 0, travel:0, ...(hostile ? { hostile: true, hostileTargetId:target.id } : {}),
   });
@@ -229,7 +246,7 @@ function moveEnemies(run, dt) {
       if (chase !== run.player) classAllyDamage(run,chase,(enemy.damage||10)*dt,{enemy});
       else hurtPlayer(run, enemy.damage || ENEMY_TYPES[enemy.kind]?.damage || 10, {enemy, type:'physical',critical:run.classState&&enemy.elite&&random(run)<.1});
     }
-    for (const ally of [...run.minions,...(run.totems||[]),...(run.mercenaryMinions||[])]) if (ally.hp>0 && distance(enemy,ally)<enemy.radius+12) classAllyDamage(run,ally,(enemy.damage||10)*dt,{enemy});
+    for (const ally of [...run.minions,...(run.skillMinions||[]),...(run.totems||[]),...(run.mercenaryMinions||[])]) if (ally.hp>0 && distance(enemy,ally)<enemy.radius+12) classAllyDamage(run,ally,(enemy.damage||10)*dt,{enemy});
     if (enemy.kind === 'cultist' || enemy.kind === 'boss') {
       enemy.shotTimer = (enemy.shotTimer ?? 2) - dt;
       if (enemy.shotTimer <= 0 && d < 650) {
@@ -253,7 +270,7 @@ function attack(run, values, dt) {
     if (target) {
       const skill = skillStats(run, 'bolt');
       run._weaponTimers.bolt = skill.cooldown;
-      classSkillUsed(run,'bolt');
+      classSkillUsed(run,'bolt');recordClassicCast(run,'bolt',target,skill);
       for (let i = 0; i < skill.projectiles; i++) projectile(run, origin, target, {
         damage: rolledDamage(run, skill), context:{...skill,type:skill.damageType,projectile:true}, element: 'cold', color: UPGRADES.bolt.color,
         angle: (i - (skill.projectiles - 1) / 2) * 0.09, pierce: skill.pierce,
@@ -263,7 +280,7 @@ function attack(run, values, dt) {
   }
   if (weaponLevel(run, 'orbit')) {
     const skill = skillStats(run, 'orbit');
-    if (run.time >= (run._orbitCast||0)) {classSkillUsed(run,'orbit');run._orbitCast=run.time+skill.cooldown;}
+    if (run.time >= (run._orbitCast||0)) {classSkillUsed(run,'orbit');recordClassicCast(run,'orbit',player,skill);run._orbitCast=run.time+skill.cooldown;}
     for (let i = 0; i < values.orbitCount; i++) {
       const angle = run.time * 2.6 + i * TAU / values.orbitCount;
       const blade = { x: player.x + Math.cos(angle) * values.orbitRadius, y: player.y + Math.sin(angle) * values.orbitRadius };
@@ -282,7 +299,7 @@ function attack(run, values, dt) {
     }
     if (run._weaponTimers.nova <= 1e-8) {
       const skill = skillStats(run, 'nova');
-      run._weaponTimers.nova = skill.cooldown;
+      run._weaponTimers.nova = skill.cooldown;recordClassicCast(run,'nova',player,skill);
       effect(run, 'burn', player.x, player.y, values.fireRadius, UPGRADES.nova.color, 0.24);
       for (const enemy of run.enemies) {
         if (enemyTargetable(enemy) && distance(player, enemy) <= values.fireRadius + enemy.radius) hurtEnemy(run, enemy, rolledDamage(run, skill), {...skill,type:skill.damageType,isDot:true});
@@ -294,7 +311,7 @@ function attack(run, values, dt) {
     if (target) {
       const skill = skillStats(run, 'lightning');
       run._weaponTimers.lightning = skill.cooldown;
-      classSkillUsed(run,'lightning');
+      classSkillUsed(run,'lightning');recordClassicCast(run,'lightning',target,skill);
       effect(run, 'kinetic', player.x, player.y, 30, UPGRADES.lightning.color, 0.3);
       for (let i = 0; i < skill.projectiles; i++) projectile(run, player, target, {
         damage: rolledDamage(run, skill), context:{...skill,type:skill.damageType,projectile:true}, element: 'kinetic', color: UPGRADES.lightning.color,
@@ -328,13 +345,15 @@ function attack(run, values, dt) {
     const target = nearest(run, ally, 620);
     if (!target) continue;
     const skill = skillStats(run, 'minion', ally);
-    ally.shotTimer = skill.cooldown;
+    ally.shotTimer = skill.cooldown;recordClassicCast(run,'minion',target,skill);
     for (let j = 0; j < skill.projectiles; j++) projectile(run, ally, target, {
       damage: rolledDamage(run, skill), context:{...skill,type:skill.damageType,projectile:true}, element: 'spectral', color: UPGRADES.minion.color,
       speed: 450, pierce: skill.pierce, angle: (j - (skill.projectiles - 1) / 2) * 0.08,
     });
   }
 }
+
+function recordClassicCast(run,id,target,skill){if(run.mode!=='waves')return;run._skillCasts||={};run._skillCasts[id]=(run._skillCasts[id]||0)+1;}
 
 function segmentHitTime(target, x, y, x2, y2, radius) {
   const dx = x2 - x;
@@ -354,6 +373,7 @@ function segmentHitTime(target, x, y, x2, y2, radius) {
 
 function moveProjectiles(run, dt) {
   for (const item of run.projectiles) {
+    if(!item.hostile&&item.context?.spark&&run.time>=(item.nextSparkTurn||Infinity)){const speed=Math.hypot(item.vx,item.vy),angle=Math.atan2(item.vy,item.vx)+(random(run)-.5)*1.6;item.vx=Math.cos(angle)*speed;item.vy=Math.sin(angle)*speed;item.nextSparkTurn=run.time+.35;}
     const x = item.x;
     const y = item.y;
     const travelTime = Math.min(dt, Math.max(0, item.life));
@@ -387,13 +407,15 @@ function moveProjectiles(run, dt) {
       for (const { enemy } of collisions) {
         if (enemy.hp > 0) {
           const dealt=hurtEnemy(run, enemy, item.damage || 24, {...item.context,travel:item.travel,chained:item.chained});
-          if (dealt>0 && item.element === 'cold') enemy.chill = Math.max(enemy.chill||0,1);
+          if (dealt>0 && item.context?.applyDrain) enemy.essenceDrain={remaining:3,damage:Math.max(0,Number(item.context.dotDamage)||0),context:{...item.context,type:'chaos',components:undefined,isDot:true,projectile:false}};
+          if (dealt>0 && !item.context?.noElementalAilments && item.element === 'cold') enemy.chill = Math.max(enemy.chill||0,1);
           if (item.splashRadius > 0) {
+            if(run.mode==='waves'&&item.skillId==='fireball')effect(run,'expandedSkill',enemy.x,enemy.y,item.splashRadius,item.color,.4,{skillId:'fireball',variant:'fireballBurst',targetX:enemy.x,targetY:enemy.y});
             effect(run, item.element === 'cold' ? 'frost' : 'kinetic', enemy.x, enemy.y, item.splashRadius, item.color, 0.18);
             for (const other of run.enemies) {
               if (other === enemy || !enemyTargetable(other) || distance(other, enemy) > item.splashRadius + other.radius) continue;
               const splashDealt=hurtEnemy(run, other, item.damage * 0.5, {...item.context,travel:item.travel,chained:item.chained});
-              if (splashDealt>0 && item.element === 'cold') other.chill = Math.max(other.chill||0,1);
+              if (splashDealt>0 && !item.context?.noElementalAilments && item.element === 'cold') other.chill = Math.max(other.chill||0,1);
             }
           }
           (item.hitIds ||= []).push(enemy.id);
@@ -418,6 +440,7 @@ function moveProjectiles(run, dt) {
       const impact={x:x+(item.x-x)*terrainHit.time,y:y+(item.y-y)*terrainHit.time};
       const target=item.terrainChain&&item.chain>0&&random(run)<.3?nearest(run,impact,300,new Set(item.hitIds)):null;
       if(target){const speed=Math.hypot(item.vx,item.vy),angle=Math.atan2(target.y-impact.y,target.x-impact.x);item.x=impact.x;item.y=impact.y;item.vx=Math.cos(angle)*speed;item.vy=Math.sin(angle)*speed;item.chain--;item.chained=true;item.lastTerrain=terrainHit.obstacle;}
+      else if(item.context?.spark && (item.bounces||0)<4){item.x=x;item.y=y;item.vx=-item.vx;item.vy=-item.vy;item.bounces=(item.bounces||0)+1;item.lastTerrain=terrainHit.obstacle;}
       else item.life=0;
     }
   }
@@ -440,7 +463,10 @@ function rewardDead(run) {
       if (enemy.kind === 'boss' && !run.encounters) run.bossDefeated = true;
       if (encounterReward?.uniqueReward) run.loot.push({x:enemy.x,y:enemy.y,item:rollItem(run,'unique')});
       else if (enemy.elite && !encounterReward?.boss) run.loot.push({ x: enemy.x, y: enemy.y, item: rollItem(run) });
-      run.loot = run.loot.slice(-12);
+      if(run.mode==='waves'){
+        if(enemy.kind==='boss')run.lifeFlask.charges=run.lifeFlask.maxCharges;
+        else if(enemy.elite||random(run)<.12*(run.wave.modifier==='empowered'?1.3:1))(run.chargePickups||=[]).push({id:run._nextId++,x:enemy.x,y:enemy.y,charges:1});
+      }else run.loot = run.loot.slice(-12);
     }
     return false;
   });
@@ -497,7 +523,7 @@ function offerLevel(run) {
     run.level++;
     classLevelUp(run);
     run.xpNeeded = Math.floor(8 + (run.level - 1) * 6 + (run.level - 1) ** 1.5 * 1.5);
-    const eligible = Object.values(UPGRADES).filter(item => item.type === 'support' ? supportTargets(run, item.id).length > 0 : (run.upgrades[item.id] || 0) < item.max).map(item => item.id);
+    const eligible = Object.values(UPGRADES).filter(item => (run.mode==='waves'||LEGACY_UPGRADES.has(item.id))).filter(item => item.type === 'support' ? supportTargets(run, item.id).length > 0 : (run.upgrades[item.id] || 0) < item.max).map(item => item.id);
     if (eligible.length) {
       run.offered = [];
       while (eligible.length && run.offered.length < 3) run.offered.push(eligible.splice(Math.floor(random(run) * eligible.length), 1)[0]);
@@ -517,6 +543,8 @@ export function tick(run, dt, input = { x: 0, y: 0 }) {
     return run;
   }
   if (!dt) return run;
+  if(run.mode==='waves'&&collectLoot(run))return run;
+  beginRecoveryFrame(run,dt);
   const flaskWasActive = combatState(run).flaskUntil > run.time;
   run.time += dt;
   // Expired resource bonuses must leave before this frame's incoming damage.
@@ -544,6 +572,7 @@ export function tick(run, dt, input = { x: 0, y: 0 }) {
     item.life -= dt;
     item.y -= dt * 24;
   }
+  if(run.mode==='waves')systems.tickWaveDirector(run,dt,{random:()=>random(run),assignRareModifiers});
   if(run.encounters)tickEncounters(run,dt,{
     random:()=>random(run),projectile:(origin,target,options)=>projectile(run,origin,target,options),
     effect:(...args)=>effect(run,...args),damagePlayer:(amount,context)=>hurtPlayer(run,amount,context),
@@ -555,6 +584,7 @@ export function tick(run, dt, input = { x: 0, y: 0 }) {
   else spawnWaves(run, dt);
   moveEnemies(run, dt);
   attack(run, values, dt);
+  if(run.mode==='waves')tickExpandedSkills(run,dt,{refreshAlly:ally=>refreshClassAlly(run,ally),random:()=>random(run),damageEnemy:(e,d,c)=>hurtEnemy(run,e,d,c),projectile:(a,b,c)=>projectile(run,a,b,c),nearest:(origin,range,excluded)=>nearest(run,origin,range,excluded),skillStats:(id,actor)=>skillStats(run,id,actor),skillUsed:id=>classSkillUsed(run,id)});
   moveProjectiles(run, dt);
   const flaskBeforeTick = combatState(run).flaskUntil > run.time;
   classTick(run,dt,{damageEnemy:(target,damage,context)=>hurtEnemy(run,target,damage,context),projectile:(origin,target,options)=>projectile(run,origin,target,options),skillStats});
@@ -567,8 +597,10 @@ export function tick(run, dt, input = { x: 0, y: 0 }) {
     run.phase = 'dead';
     return run;
   }
-  player.hp = Math.max(0,Math.min(player.maxHp, player.hp + (values.regen-(classBaseModifiers(run).lifeLoss||0)) * dt));
+  if(run.mode==='waves'){recoverContinuous(run,Math.min(values.regen,player.maxHp*.08)*dt);player.hp=Math.max(0,player.hp-(classBaseModifiers(run).lifeLoss||0)*dt);systems.tickRunSystems(run,dt);}
+  else player.hp = Math.max(0,Math.min(player.maxHp, player.hp + (values.regen-(classBaseModifiers(run).lifeLoss||0)) * dt));
   if (player.hp<=0) {run.phase='dead';return run;}
+  if(run.mode==='waves'){if(!collectLoot(run)&&!systems.checkWaveClear(run))offerLevel(run);return run;}
   if (run.time >= DURATION && (run.encounters?BOSS_SCHEDULE.every(b=>run.encounters.defeatedBosses.includes(b.id)):run.bossDefeated)) run.phase = 'won';
   else if (!checkAscendancyTrial(run) && !collectLoot(run)) offerLevel(run);
   return run;
@@ -585,6 +617,7 @@ function refreshPlayer(run, previous) {
 
 export function supportTargets(run, id) {
   const support = UPGRADES[id];
+  if(run.mode==='waves'){const def=SUPPORT_GEMS[id];return def&&(run.supportLibrary[id]||0)<3?def.compatible.filter(skill=>run.upgrades[skill]>0&&(run.links[skill]?.[id]||Object.keys(run.links[skill]||{}).length<5)):[];}
   if (support?.type !== 'support') return [];
   return support.compatible.filter(skill => {
     const links = run.links[skill] || {};
@@ -593,18 +626,22 @@ export function supportTargets(run, id) {
 }
 
 export function chooseUpgrade(run, id, target) {
-  const definition = UPGRADES[id];
-  if (run.phase !== 'upgrade' || !run.offered.includes(id) || !definition) return run;
+  const definition = (UPGRADES)[id];
+  if (run.phase !== 'upgrade' || !run.offered.includes(id) || !definition || run.mode==='waves'&&run.player.hp<=0) return run;
   if (definition.type === 'support') {
     if (!supportTargets(run, id).includes(target)) return run;
   } else if ((run.upgrades[id] || 0) >= definition.max) return run;
   const previous = stats(run);
   if (definition.type === 'support') {
     const links = run.links[target] ||= {};
-    links[id] = (links[id] || 0) + 1;
-  } else run.upgrades[id] = (run.upgrades[id] || 0) + 1;
+    if(run.mode==='waves'){const rank=(run.supportLibrary[id]||0)+1;run.supportLibrary[id]=rank;for(const group of Object.values(run.links))delete group[id];links[id]=rank;}else links[id] = (links[id] || 0) + 1;
+  } else {run.upgrades[id] = (run.upgrades[id] || 0) + 1;if(run.mode==='waves'&&ACTIVE_SKILLS[id]&&!run.activeSkills.includes(id)&&run.activeSkills.length<4)run.activeSkills.push(id);}
   refreshPlayer(run, previous);
-  if (id === 'vitality') effect(run, 'heal', run.player.x, run.player.y, 28, '#a9e9b6', 0.6);
+  if (id === 'vitality') {
+    // Explicit upgrade reward is separate from resource refresh, which never heals wave gear swaps.
+    if(run.mode==='waves'&&run.player.hp>0)run.player.hp=Math.min(run.player.maxHp,run.player.hp+25);
+    effect(run, 'heal', run.player.x, run.player.y, 28, '#a9e9b6', 0.6);
+  }
   run.offered = [];
   run.phase = 'playing';
   offerLevel(run);
@@ -629,12 +666,15 @@ function describeMods(mods) {
 export function rollItem(run, rarity) {
   if (!['magic', 'rare', 'unique'].includes(rarity)) {
     const roll = random(run);
-    rarity = roll < 0.15 ? 'unique' : roll < 0.65 ? 'rare' : 'magic';
+    // Local rarity adaptation: the modifier multiplies rare/unique selection thresholds.
+    const rarityMultiplier=run.mode==='waves'&&run.wave.modifier==='fortified'?1.3:1;
+    rarity = roll < 0.15*rarityMultiplier ? 'unique' : roll < 0.65*rarityMultiplier ? 'rare' : 'magic';
   }
   const id = run._nextId++;
   if (rarity === 'unique') {
     return rollUnique(run,id,()=>random(run));
   }
+  if(run.mode==='waves'&&random(run)<.08){const tier=Math.min(3,1+Math.floor((run.wave.number-1)/5));return {id,name:`Флакон жизни ${tier}`,slot:'lifeFlask',rarity,tier,icon:'♥',color:'#ef8f9d',mods:{},description:`Восстанавливает ${20+tier*10}% жизни за 2 с; 3 заряда; замена не пополняет заряды.`};}
   const slots = run.classState ? ['weapon','body','flask','helmet','shield','offhand','quiver','amulet','gloves','boots','belt','ring'] : ['weapon', 'body', 'flask'];
   const slot = slots[Math.floor(random(run) * slots.length)];
   const pool = Object.keys(ITEM_MODS).filter(key => !['area', 'damageReduction'].includes(key));
@@ -659,9 +699,9 @@ export function rollItem(run, rarity) {
 }
 
 function collectLoot(run) {
-  const index = run.loot.findIndex(drop => distance(drop, run.player) <= 40);
+  const index = run.loot.findIndex(drop => distance(drop, run.player) <= 40 && (drop.pickupAt||0)<=run.time);
   if (index < 0) return false;
-  run.pendingItem = run.loot.splice(index, 1)[0].item;
+  const drop=run.loot.splice(index,1)[0];run.pendingItem=drop.item;if(run.mode==='waves'){run._pendingDrop={...drop};run._lootResumePhase=run.phase;}
   run.phase = 'loot';
   return true;
 }
@@ -677,6 +717,7 @@ export function lootReplacement(run, item = run.pendingItem) {
 }
 
 export function equipLoot(run, take = true) {
+  if(run.mode==='waves'){resolveLoot(run,take?'equip':'leave');return run;}
   if (run.phase !== 'loot' || !run.pendingItem || !Object.hasOwn(run.equipment, run.pendingItem.slot)) return run;
   const previous = stats(run);
   if (take) {
@@ -692,6 +733,12 @@ export function equipLoot(run, take = true) {
   return run;
 }
 
+const inventoryHooks={replacement:lootReplacement,refresh:(run,slot)=>{if(slot==='flask'){const b=combatState(run);b.flaskUntil=0;b.flaskCharges=Math.min(b.flaskCharges,flaskSpec(run).capacity);}refreshPlayer(run,{maxHp:run.player.maxHp});}};
+export const resolveLoot=(run,action)=>systems.resolveLoot(run,action,inventoryHooks);
+export const equipInventory=(run,itemId)=>systems.equipInventory(run,itemId,inventoryHooks);
+export const unequipItem=(run,slot)=>systems.unequipItem(run,slot,inventoryHooks);
+export const dropInventory=(run,itemId)=>systems.dropInventory(run,itemId);
+
 export function setPaused(run, paused) {
   if (paused && run.phase === 'playing') run.phase = 'paused';
   else if (!paused && run.phase === 'paused') run.phase = 'playing';
@@ -705,9 +752,9 @@ function baseStats(run) {
   const classMods = classBaseModifiers(run);
   if(!run.classState){classMods.speed+=stolenStat(run,'speed')+(combatState(run).adrenalineUntil>run.time?.25:0);}
   return {
-    damage: 24 * (1 + level('might') * 0.2 + bonus('damage') + item('damage')),
+    damage: 24 * (run.mode==='waves'&&run.shrineBuff?.type==='damage'?1.25:1) * (1 + level('might') * 0.2 + bonus('damage') + item('damage')),
     cooldown: Math.max(0.35, 1 - level('haste') * 0.09 - bonus('cooldown') - item('cooldown')),
-    speed: 225 * (1 + level('stride') * 0.08 + bonus('speed') + item('speed')) * classMods.speed,
+    speed: 225 * (run.mode==='waves'&&run.shrineBuff?.type==='movement'?1.2:1) * (1 + level('stride') * 0.08 + bonus('speed') + item('speed')) * classMods.speed,
     pickup: 100 + level('magnet') * 35 + bonus('pickup') + item('pickup'),
     maxHp: classValues ? classValues.life : 120 + level('vitality') * 25 + bonus('maxHp') + item('maxHp')+rawGear(run,'strength')/2,
     regen: (0.3 + level('regen') * 0.6 + bonus('regen') + item('regen')) * (run.classState?.allocatedTreeNodeIds.includes('17988')?1.4:1) + classMods.regen,
@@ -719,9 +766,10 @@ function baseStats(run) {
 
 export function skillStats(run, id, actor) {
   const base = baseStats(run);
+  if(run.mode==='waves'&&EXPANDED_BASE[id])return applyGemSupports(run,id,classSkillModifiers(run,id,expandedSkillBase(run,id,base),actor));
   const rank = weaponLevel(run, id);
   const links = run.links[id] || {};
-  const level = support => Math.max(0, Math.min(3, links[support] || 0));
+  const level = support => run.mode==='waves'?0:Math.max(0, Math.min(3, links[support] || 0));
   const elementalBonus = ['bolt', 'nova'].includes(id) ? Object.values(run.equipment).reduce((sum, item) => sum + (item?.damageType === 'elemental' ? Number(item.mods?.damage) || 0 : 0), 0) : 0;
   const minion=id==='minion';
   const genericIncrease=(run.upgrades.might||0)*.2+(Number(run._bonuses?.damage)||0);
@@ -763,7 +811,8 @@ export function skillStats(run, id, actor) {
     if(!['nova','minion'].includes(id))values.cooldown/=1+(id!=='lightning'?rawGear(run,'castSpeed'):0)+(b.adrenalineUntil>run.time?.25:0);
     if(id!=='minion')values.area*=Math.sqrt(1+classEquipmentModifier(run,run.equipment.flask,'uniqueArea'));
   }
-  return classSkillModifiers(run,id,values,actor);
+  const modified=classSkillModifiers(run,id,values,actor);
+  return run.mode==='waves'?applyGemSupports(run,id,modified):modified;
 }
 
 export function stats(run) {

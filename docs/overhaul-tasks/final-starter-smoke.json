@@ -1,0 +1,511 @@
+{
+  "kind": "20-starter-smoke",
+  "duration": 120,
+  "seed": 2304,
+  "cases": [
+    {
+      "classId": "witch",
+      "startingSkill": "bolt",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 3,
+      "kills": 72,
+      "level": 5,
+      "hp": 176.29,
+      "maxHp": 180,
+      "peak": {
+        "enemies": 26,
+        "hazards": 5,
+        "projectiles": 3,
+        "effects": 28,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "orbit",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127",
+        "27096"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 6,
+      "kills": 153,
+      "level": 9,
+      "hp": 179.09,
+      "maxHp": 223,
+      "peak": {
+        "enemies": 30,
+        "hazards": 5,
+        "projectiles": 44,
+        "effects": 30,
+        "jobs": 5,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "nova",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 4,
+      "kills": 100,
+      "level": 8,
+      "hp": 175.72,
+      "maxHp": 226,
+      "peak": {
+        "enemies": 28,
+        "hazards": 5,
+        "projectiles": 18,
+        "effects": 14,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "lightning",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 4,
+      "kills": 107,
+      "level": 8,
+      "hp": 198.12,
+      "maxHp": 201,
+      "peak": {
+        "enemies": 30,
+        "hazards": 5,
+        "projectiles": 22,
+        "effects": 19,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "minion",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 130,
+      "level": 8,
+      "hp": 176,
+      "maxHp": 176,
+      "peak": {
+        "enemies": 24,
+        "hazards": 4,
+        "projectiles": 20,
+        "effects": 15,
+        "jobs": 5,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "knives",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127",
+        "27096"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 6,
+      "kills": 170,
+      "level": 9,
+      "hp": 223,
+      "maxHp": 223,
+      "peak": {
+        "enemies": 20,
+        "hazards": 4,
+        "projectiles": 33,
+        "effects": 28,
+        "jobs": 3,
+        "grounds": 3
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "brand",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 131,
+      "level": 8,
+      "hp": 176,
+      "maxHp": 176,
+      "peak": {
+        "enemies": 30,
+        "hazards": 4,
+        "projectiles": 23,
+        "effects": 38,
+        "jobs": 6,
+        "grounds": 9
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "cyclone",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 3,
+      "kills": 45,
+      "level": 4,
+      "hp": 108,
+      "maxHp": 108,
+      "peak": {
+        "enemies": 28,
+        "hazards": 6,
+        "projectiles": 0,
+        "effects": 14,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "trap",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 109,
+      "level": 8,
+      "hp": 176,
+      "maxHp": 176,
+      "peak": {
+        "enemies": 26,
+        "hazards": 4,
+        "projectiles": 12,
+        "effects": 30,
+        "jobs": 2,
+        "grounds": 2
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "slam",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 3,
+      "kills": 72,
+      "level": 5,
+      "hp": 150,
+      "maxHp": 150,
+      "peak": {
+        "enemies": 22,
+        "hazards": 4,
+        "projectiles": 0,
+        "effects": 21,
+        "jobs": 5,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "spirits",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 132,
+      "level": 8,
+      "hp": 201,
+      "maxHp": 201,
+      "peak": {
+        "enemies": 27,
+        "hazards": 4,
+        "projectiles": 23,
+        "effects": 21,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "drain",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 139,
+      "level": 8,
+      "hp": 176,
+      "maxHp": 176,
+      "peak": {
+        "enemies": 23,
+        "hazards": 4,
+        "projectiles": 22,
+        "effects": 31,
+        "jobs": 4,
+        "grounds": 9
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "flicker",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127",
+        "27096"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 6,
+      "kills": 151,
+      "level": 9,
+      "hp": 199,
+      "maxHp": 199,
+      "peak": {
+        "enemies": 30,
+        "hazards": 4,
+        "projectiles": 38,
+        "effects": 17,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "arc",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 135,
+      "level": 8,
+      "hp": 231,
+      "maxHp": 231,
+      "peak": {
+        "enemies": 23,
+        "hazards": 4,
+        "projectiles": 13,
+        "effects": 19,
+        "jobs": 1,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "spark",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 4,
+      "kills": 78,
+      "level": 7,
+      "hp": 153.22,
+      "maxHp": 159,
+      "peak": {
+        "enemies": 22,
+        "hazards": 4,
+        "projectiles": 8,
+        "effects": 15,
+        "jobs": 5,
+        "grounds": 2
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "fireball",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 3,
+      "kills": 70,
+      "level": 5,
+      "hp": 125,
+      "maxHp": 125,
+      "peak": {
+        "enemies": 22,
+        "hazards": 5,
+        "projectiles": 10,
+        "effects": 15,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "iceNova",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 109,
+      "level": 8,
+      "hp": 201,
+      "maxHp": 201,
+      "peak": {
+        "enemies": 30,
+        "hazards": 4,
+        "projectiles": 24,
+        "effects": 16,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "strike",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127",
+        "27096"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 6,
+      "kills": 157,
+      "level": 8,
+      "hp": 176,
+      "maxHp": 176,
+      "peak": {
+        "enemies": 22,
+        "hazards": 4,
+        "projectiles": 29,
+        "effects": 19,
+        "jobs": 0,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "toxic",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 5,
+      "kills": 150,
+      "level": 9,
+      "hp": 178.47,
+      "maxHp": 213,
+      "peak": {
+        "enemies": 27,
+        "hazards": 5,
+        "projectiles": 34,
+        "effects": 63,
+        "jobs": 10,
+        "grounds": 12
+      },
+      "turnGuardReached": false
+    },
+    {
+      "classId": "witch",
+      "startingSkill": "bladefall",
+      "ascendancyRequested": null,
+      "ascendancy": "Occultist",
+      "allocated": [
+        "37127"
+      ],
+      "time": 120.05,
+      "phase": "playing",
+      "wave": 3,
+      "kills": 72,
+      "level": 5,
+      "hp": 125,
+      "maxHp": 125,
+      "peak": {
+        "enemies": 22,
+        "hazards": 5,
+        "projectiles": 0,
+        "effects": 36,
+        "jobs": 10,
+        "grounds": 0
+      },
+      "turnGuardReached": false
+    }
+  ]
+}

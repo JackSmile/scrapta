@@ -5,21 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101613">
   <title>Duskbound — умения</title>
-  <link rel="stylesheet" href="./games/duskbound/style.css">
-  <link rel="stylesheet" href="./games/duskbound/showcase.css">
+  <link rel="stylesheet" href="./games/duskbound/style.css?v=b7564b13c1d3">
+  <link rel="stylesheet" href="./games/duskbound/showcase.css?v=b838f252d0aa">
+  <!-- duskbound-release:start -->
+  <script type="importmap">{"imports":{"./games/duskbound/app.mjs":"./games/duskbound/app.mjs?v=0df51c61b523","./games/duskbound/audio.mjs":"./games/duskbound/audio.mjs?v=97979fbcbe7b","./games/duskbound/bestiary-render.mjs":"./games/duskbound/bestiary-render.mjs?v=07a9563340f7","./games/duskbound/bestiary.mjs":"./games/duskbound/bestiary.mjs?v=8f14d39d41b7","./games/duskbound/classes.mjs":"./games/duskbound/classes.mjs?v=745dc2fb6cbe","./games/duskbound/core.mjs":"./games/duskbound/core.mjs?v=f5e6c43b15f7","./games/duskbound/encounters.mjs":"./games/duskbound/encounters.mjs?v=3dfedf03bc1e","./games/duskbound/expanded-skills.mjs":"./games/duskbound/expanded-skills.mjs?v=18ea2e1e5b9d","./games/duskbound/expanded-vfx.mjs":"./games/duskbound/expanded-vfx.mjs?v=6910a10b2cb7","./games/duskbound/expansion-uniques.mjs":"./games/duskbound/expansion-uniques.mjs?v=ad5cc97b6d08","./games/duskbound/gem-catalog.mjs":"./games/duskbound/gem-catalog.mjs?v=3ccda5e54660","./games/duskbound/item-ui.mjs":"./games/duskbound/item-ui.mjs?v=2b8a275da180","./games/duskbound/minimap.mjs":"./games/duskbound/minimap.mjs?v=92abc0ef1c3e","./games/duskbound/overhaul-ui.mjs":"./games/duskbound/overhaul-ui.mjs?v=39abb40efa06","./games/duskbound/profile.mjs":"./games/duskbound/profile.mjs?v=308b5e188066","./games/duskbound/recovery.mjs":"./games/duskbound/recovery.mjs?v=e5419b1dc039","./games/duskbound/render.mjs":"./games/duskbound/render.mjs?v=46d30959b69b","./games/duskbound/run-systems.mjs":"./games/duskbound/run-systems.mjs?v=7f52a37ab2e0","./games/duskbound/showcase.mjs":"./games/duskbound/showcase.mjs?v=4af25d7649d3","./games/duskbound/skill-vfx.mjs":"./games/duskbound/skill-vfx.mjs?v=68bc7369d883","./games/duskbound/unique-modifier-text.mjs":"./games/duskbound/unique-modifier-text.mjs?v=2f01f7591596","./games/duskbound/uniques.mjs":"./games/duskbound/uniques.mjs?v=e5cad30b8475"}}</script>
+  <!-- duskbound-release:end -->
 </head>
 <body class="showcase-body">
   <main class="showcase">
     <header class="showcase-heading">
       <a class="back-link" href="./duskbound.html">← Войти в ночь</a>
       <p class="eyebrow">DUSKBOUND · КАМНИ УМЕНИЙ</p>
-      <h1>Пять граней магии</h1>
-      <p>Выбери умение и посмотри, как оно оживает в руинах.</p>
+      <h1>Двадцать граней магии</h1>
+      <p>20 умений и четыре сочетания. Механики вдохновлены PoE 1; эффекты созданы для Duskbound.</p>
     </header>
     <div class="showcase-content">
       <nav class="skill-picker" id="skillPicker" aria-label="Выбор умения"></nav>
       <section class="preview-panel" aria-labelledby="previewTitle">
         <div class="preview-copy"><h2 id="previewTitle">Winter Orb</h2><p id="previewDescription"></p></div>
+        <output id="previewMetrics" class="preview-metrics" aria-live="off"></output>
         <canvas id="previewCanvas" aria-label="Демонстрация выбранного умения на манекенах"></canvas>
         <div class="preview-controls">
           <button class="secondary-button" id="previewPause" aria-pressed="false">Пауза</button>
@@ -28,9 +32,9 @@
         </div>
       </section>
     </div>
-    <footer class="showcase-footer"><span>Собери свою связку в настоящем забеге.</span><a href="./docs/duskbound-vfx-sources.md" target="_blank" rel="noopener">Референсы эффектов PoE 1 ↗</a></footer>
+    <footer class="showcase-footer"><span>Демонстрационная сцена с неподвижными манекенами. Атаки выполняет игровая модель.</span><a href="./docs/overhaul-tasks/skill-sources.md" target="_blank" rel="noopener">Референсы эффектов PoE 1 ↗</a></footer>
     <div class="status-announcer" id="previewAnnouncer" role="status" aria-live="polite"></div>
   </main>
-  <script type="module" src="./games/duskbound/showcase.mjs"></script>
+  <script type="module" src="./games/duskbound/showcase.mjs?v=4af25d7649d3"></script>
 </body>
 </html>

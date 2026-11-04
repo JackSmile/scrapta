@@ -1,4 +1,6 @@
-import { createRun, tick, chooseUpgrade, setPaused, stats, UPGRADES, CHARACTERS, DURATION, supportTargets, equipLoot, lootReplacement, uniqueSummary } from './core.mjs';
+import { createRun, tick, chooseUpgrade, setPaused, stats, UPGRADES, supportTargets, lootReplacement, uniqueSummary, ACTIVE_SKILLS, SUPPORT_GEMS, WAVE_MODIFIERS, nextWave, continueEndless, finishRun, resolveLoot as resolveModernLoot, useLifeFlask, dash, activateShrine, getAdaptedNotableStats } from './core.mjs';
+import { drawMinimap } from './minimap.mjs';
+import { renderStarterPicker, renderGemBuild, renderInventory, unequipButton } from './overhaul-ui.mjs';
 import { Renderer, drawPortrait } from './render.mjs';
 import { SLOT_NAMES, renderItemCard, renderEquipmentDelta } from './item-ui.mjs';
 import { spawnPoeEnemy } from './encounters.mjs';
@@ -18,14 +20,14 @@ const ascendancyDescriptions = {
   Raider: 'Ожог, шок и заморозка. Высвободи накопленную силу стихий.', Deadeye: 'Дальние залпы, дополнительные снаряды и рикошеты.', Pathfinder: 'Флаконы, восстановление зарядов и смертоносное отравление.',
   Occultist: 'Проклятия, холод, хаос и взрывы нечестивой силы.', Elementalist: 'Стихийные состояния и разрушительная магия огня и холода.', Necromancer: 'Призраки, подношения и сила павших врагов.',
   Slayer: 'Критические удары, добивание и неутолимое похищение жизни.', Gladiator: 'Кровотечение, блок и кровавые взрывы.', Champion: 'Стойкость, провокация и пронзание. Подавляй врагов вблизи.',
-  Inquisitor: 'Критические заклинания и освящённая земля под ногами.', Hierophant: 'Запас маны, тайный всплеск и боевые тотемы.', Guardian: 'Могучий страж, защитные ауры и восстановление.',
+  Inquisitor: 'Критические заклинания и освящённая земля под ногами.', Hierophant: 'Энергощит, тайный всплеск и боевые тотемы.', Guardian: 'Могучий страж, защитные ауры и восстановление.',
   Assassin: 'Смертельные критические удары, неуловимость и яд.', Trickster: 'Скорость, энергощит и восстановление за поверженных врагов.', Saboteur: 'Ослепление, урон по области и возвращающиеся снаряды.',
   Ascendant: 'Соедини пути других классов и получи дополнительные пассивные очки.', Reliquarian: 'Воплоти свойства легендарных реликвий в собственных пассивных умениях.', Luminary: 'Усиливай наёмника и вместе владейте силой найденных реликвий.'
 };
 const getAscendancies = id => originalAscendancies(id).map(item => ({ ...item, name: ascendancyName(item.id), description: ascendancyDescriptions[item.id] || '' }));
 const getNotables = (id, currentRun) => originalNotables(id, currentRun).map(item => {
   const translated = russianTree.nodes[String(item.id)];
-  return { ...item, name: translated?.name || item.name, stats: (translated?.stats || item.stats).map(fixSourceTypo),
+  return { ...item, name: translated?.name || item.name, stats: currentRun?.mode === 'waves' ? getAdaptedNotableStats(currentRun, item).map((line,index) => line === item.stats[index] ? fixSourceTypo(translated?.stats?.[index] || line) : line) : (translated?.stats || item.stats).map(fixSourceTypo),
     originalPathNodeNames: item.prerequisiteIds?.map(nodeId => russianTree.nodes[String(nodeId)]?.name).filter(Boolean) };
 });
 const $ = id => document.getElementById(id);
@@ -36,9 +38,10 @@ const audio = new Soundscape(profile.sound);
 renderer.lowEffects = profile.lowEffects || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 $('lowEffects').checked = renderer.lowEffects;
 let selectedClass = profile.classId, run = null, preview, screen = 'menu', helpReturn = 'menu', buildReturn = 'playing';
+let selectedStarter = 'bolt', expandedMap = false;
 let pendingSupport = null, lastFrame = 0, lastHUD = 0, lastKills = 0, lastHP = 0, lastXP = 0, lastWave = 0, noticeUntil = 0, savedRun = false;
 const keys = new Set(), stick = { x: 0, y: 0, pointer: null };
-const overlayIds = { upgrade: 'upgradeScreen', pause: 'pauseScreen', result: 'resultScreen', help: 'helpScreen', loot: 'lootScreen', build: 'buildScreen', ascendancy: 'ascendancyScreen' };
+const overlayIds = { starter: 'starterScreen', wave: 'waveScreen', victory: 'victoryScreen', upgrade: 'upgradeScreen', pause: 'pauseScreen', result: 'resultScreen', help: 'helpScreen', loot: 'lootScreen', build: 'buildScreen', ascendancy: 'ascendancyScreen' };
 const classLabels = Object.fromEntries(russianTree.classes.map(item => [item.id, item.name]));
 const starterSkills = { marauder: 'nova', ranger: 'lightning', witch: 'bolt', shadow: 'orbit', duelist: 'orbit', templar: 'minion', scion: 'bolt' };
 const slotNames = SLOT_NAMES;
@@ -47,8 +50,13 @@ const gemFrames = { bolt: 10, orbit: 9, nova: 8, lightning: 11, minion: 9 };
 function paintIcon(element, frame) {
   element.classList.add('painted-icon'); element.style.setProperty('--art-x', `${frame % 4 * 100 / 3}%`); element.style.setProperty('--art-y', `${Math.floor(frame / 4) * 100 / 3}%`);
 }
+function paintGemIcon(element,id) {
+  if (Object.hasOwn(gemFrames,id)) {paintIcon(element,gemFrames[id]);return;}
+  const def=ACTIVE_SKILLS[id]; element.classList.add('faceted-gem');element.style.setProperty('--gem-color',def.color);
+  const mark=document.createElement('span');mark.className='gem-mark';mark.textContent=def.icon;element.replaceChildren(mark);
+}
 function itemFrame(item) {
-  return ({ Nebulis: 0, 'Cloak of Flame': 1, 'Dying Sun': 2, Mageblood: 3, Headhunter: 4, 'Death Rush': 15 })[item.name] ?? ({ weapon: 7, body: 6, flask: 2, belt: 4, ring: 15, helmet: 6, shield: 13, offhand: 7, quiver: 7, amulet: 5 })[item.slot] ?? 5;
+  return ({ Nebulis: 0, 'Cloak of Flame': 1, 'Dying Sun': 2, Mageblood: 3, Headhunter: 4, 'Death Rush': 15 })[item.name] ?? ({ weapon: 7, body: 6, flask: 2, lifeFlask:2, belt: 4, ring: 15, helmet: 6, shield: 13, offhand: 7, quiver: 7, amulet: 5 })[item.slot] ?? 5;
 }
 const persist = () => saveProfile(storage, profile);
 const announce = text => { $('announcer').textContent = text; };
@@ -58,12 +66,13 @@ function resetInput() {
 }
 function syncScreens(focus = true) {
   $('menu').hidden = screen !== 'menu';
-  $('hud').hidden = !run || screen === 'menu' || (screen === 'help' && helpReturn === 'menu');
+  $('hud').hidden = !run || ['menu', 'starter'].includes(screen) || (screen === 'help' && helpReturn === 'menu');
   for (const [name, id] of Object.entries(overlayIds)) $(id).hidden = name !== screen;
   $('pauseButton').hidden = !run || screen === 'menu'; $('buildButton').hidden = !run || screen === 'menu';
-  const locked = !run || !['playing', 'paused'].includes(run.phase);
+  const locked = !run || !['playing', 'paused', 'intermission'].includes(run.phase);
   $('pauseButton').disabled = locked; $('buildButton').disabled = locked;
   $('game').classList.toggle('in-run', Boolean(run && screen !== 'menu'));
+  $('actionBar').hidden = screen !== 'playing'; $('minimapPanel').hidden = !['playing', 'pause'].includes(screen);
   $('joystick').hidden = !run || screen !== 'playing' || !(innerWidth <= 700 || matchMedia('(pointer: coarse)').matches);
   if (screen !== 'playing') resetInput();
   if (focus) {
@@ -87,7 +96,7 @@ function updateMenu() {
   const hero = CLASSES.find(h => h.id === selectedClass) || CLASSES[0];
   const attrs = hero.baseAttributes;
   $('heroName').textContent = `${className(hero.id)} · ${hero.name}`;
-  $('heroDescription').textContent = `${UPGRADES[starterSkills[hero.id]].name} · Восхождения: ${getAscendancies(hero.id).map(a => a.name).join(', ')}`;
+  $('heroDescription').textContent = `Первый камень выбирается отдельно · Восхождения: ${getAscendancies(hero.id).map(a => a.name).join(', ')}`;
   $('heroCount').textContent = `0${CLASSES.indexOf(hero) + 1} / 07`;
   $('baseAttributes').replaceChildren(...[['СИЛ', attrs.strength], ['ЛОВ', attrs.dexterity], ['ИНТ', attrs.intelligence]].map(([name, value]) => { const span = document.createElement('span'); span.textContent = `${name} ${value}`; return span; }));
   $('personalBest').textContent = profile.runs ? `Твой рекорд: ${formatTime(profile.bestTime)} · ${profile.bestKills} повержено${profile.wins ? ` · побед: ${profile.wins}` : ''}` : 'Первый рассвет начинается с одного шага';
@@ -100,9 +109,16 @@ function updateMenu() {
     return button;
   }));
 }
+function showStarter() {
+  selectedStarter = starterSkills[selectedClass]; screen = 'starter';
+  $('starterClass').textContent = `${className(selectedClass)} · любое из 20 умений доступно каждому классу`;
+  const paint = () => { renderStarterPicker($('starterGrid'), selectedStarter, id => {selectedStarter=id; paint();}); $('starterConfirmButton').textContent = `Начать с ${ACTIVE_SKILLS[selectedStarter].name} →`; };
+  paint(); syncScreens();
+}
 function startRun() {
   resetInput(); audio.unlock(); audio.play('start');
-  run = createRun({ seed: Date.now() >>> 0, classId: selectedClass });
+  run = createRun({ mode: 'waves', seed: Date.now() >>> 0, classId: selectedClass, startingSkill: selectedStarter });
+  expandedMap = false; $('minimapPanel').classList.remove('expanded');
   screen = 'playing'; pendingSupport = null; savedRun = false; lastKills = lastXP = lastWave = 0; lastHP = run.player.hp;
   noticeUntil = 4; $('waveNotice').textContent = 'Пусть ночь запомнит твоё имя';
   $('firstTip').style.opacity = '1'; syncScreens(); updateHUD(); announce('Забег начался. Собирай кристаллы опыта.');
@@ -119,10 +135,10 @@ function resumeRun() {
   setPaused(run, false); screen = 'playing'; syncScreens(); announce('Забег продолжен.');
 }
 function renderWeaponBar() {
-  $('weaponBar').replaceChildren(...Object.entries(run.upgrades).filter(([id, level]) => level && UPGRADES[id]).map(([id, level]) => {
+  $('weaponBar').replaceChildren(...Object.entries(run.upgrades).filter(([id, level]) => level && UPGRADES[id] && (UPGRADES[id].type === 'weapon' ? run.activeSkills.includes(id) : UPGRADES[id].type !== 'support')).map(([id, level]) => {
     const def = UPGRADES[id], slot = document.createElement('div'); slot.className = `weapon-slot${def.type === 'passive' ? ' passive' : ''}`;
     slot.style.setProperty('--slot-color', def.color); slot.title = `${def.name} · уровень ${level}`; slot.setAttribute('aria-label', slot.title);
-    if (def.type === 'weapon') paintIcon(slot, gemFrames[id] ?? 10); else slot.append(document.createTextNode(def.icon));
+    if (def.type === 'weapon') paintGemIcon(slot,id); else slot.append(document.createTextNode(def.icon));
     const number = document.createElement('small'); number.textContent = level; slot.append(number);
     const count = Object.keys(run.links?.[id] || {}).length;
     if (count) { const links = document.createElement('span'); links.className = 'slot-links'; links.textContent = '◆'.repeat(count); slot.append(links); }
@@ -134,13 +150,15 @@ function updateHUD() {
   const p = run.player;
   $('healthText').textContent = `${Math.ceil(p.hp)} / ${Math.ceil(p.maxHp)}`; $('healthFill').style.width = `${Math.max(0, p.hp / p.maxHp * 100)}%`;
   $('lifeGlobeFill').style.height = `${Math.max(0, p.hp / p.maxHp * 100)}%`; $('lifeGlobeText').textContent = `${Math.ceil(p.hp)} / ${Math.ceil(p.maxHp)}`;
-  $('manaGlobeFill').style.height = `${Math.max(0, Math.min(100, (p.mana || 0) / (p.maxMana || 1) * 100))}%`; $('manaGlobeText').textContent = `${Math.ceil(p.mana || 0)} / ${Math.ceil(p.maxMana || 0)}`;
-  $('energyShieldText').textContent = p.energyShield > 0 ? ` · ES ${Math.ceil(p.energyShield)}` : '';
+  $('shieldGlobeFill').style.height = `${Math.max(0, Math.min(100, (p.energyShield || 0) / (p.maxEnergyShield || 1) * 100))}%`; $('shieldGlobeText').textContent = `${Math.ceil(p.energyShield || 0)} / ${Math.ceil(p.maxEnergyShield || 0)}`;
+  $('flaskText').textContent = `${Math.floor(run.lifeFlask.charges)} / ${run.lifeFlask.maxCharges}${run.lifeFlask.remaining > 0 ? ' · лечение' : ''}`;
+  $('flaskButton').disabled = run.phase !== 'playing' || p.hp >= p.maxHp || run.lifeFlask.charges < 1 || run.lifeFlask.remaining > 0;
+  $('dashText').textContent = `${run.dash.charges} / ${run.dash.maxCharges}`; $('dashButton').disabled = run.phase !== 'playing' || run.dash.charges < 1;
+  $('shrineButton').disabled = run.phase !== 'playing' || !(run.shrines || []).some(shrine => !shrine.used && !shrine.consumed && Math.hypot(shrine.x-p.x,shrine.y-p.y) <= 65);
   $('timer').textContent = formatTime(run.time); $('killCount').textContent = run.kills;
   $('xpFill').style.width = `${Math.min(100, run.xp / run.xpNeeded * 100)}%`; $('levelLabel').textContent = `УРОВЕНЬ ${run.level}`;
-  const labels = ['НОЧЬ НАЧИНАЕТСЯ', 'ТЬМА СГУЩАЕТСЯ', 'ПРОБУЖДЕНИЕ ТЕНЕЙ', 'ПРОКЛЯТЫЕ ПРИШЛИ', 'БЕЗДНА СМОТРИТ', 'ПОСЛЕДНИЙ РУБЕЖ', 'НАВСТРЕЧУ РАССВЕТУ', 'ХРАНИТЕЛЬ БЕЗДНЫ', 'СЛОМИ ХРАНИТЕЛЯ'];
-  const wave = Math.min(8, Math.floor(run.time / 60)); $('waveLabel').textContent = labels[wave];
-  if (wave !== lastWave) { lastWave = wave; $('waveNotice').textContent = labels[wave]; noticeUntil = run.time + 4; }
+  const wave = run.wave.number; $('waveLabel').textContent = `ВОЛНА ${wave}${run.wave.endless ? ' · БЕСКОНЕЧНОСТЬ' : ' / 12'}`;
+  if (wave !== lastWave) { lastWave = wave; $('waveNotice').textContent = `Волна ${wave} · ${run.wave.budget} врагов`; noticeUntil = run.time + 4; }
   $('waveNotice').style.opacity = run.time < noticeUntil ? '1' : '0';
   $('firstTip').style.opacity = run.time > 22 ? '0' : '1';
   const body = run.enemies.find(e => e.kind === 'boss' && e.hp > 0);
@@ -150,6 +168,7 @@ function updateHUD() {
   const combat = run.classState?.combat;
   const uniques = uniqueSummary(run);
   const statuses = [];
+  if (run.shrineBuff) statuses.push(`Святилище: ${{damage:'урон +25%',movement:'скорость +20%',recharge:'перезарядка ES +50%'}[run.shrineBuff.type]} · ${Math.ceil(run.shrineBuff.remaining)}с`);
   if (uniques.flask.name) statuses.push(`◉ ${Math.floor(uniques.flask.charges)}/${uniques.flask.capacity}${uniques.flask.active ? ` · ${Math.ceil(uniques.flask.remaining)}с` : ''}`);
   if (uniques.stolenModifiers.length) statuses.push(`Присвоено свойств: ${uniques.stolenModifiers.length}`);
   if (combat?.adrenalineUntil > run.time) statuses.push(`Адреналин ${Math.ceil(combat.adrenalineUntil - run.time)}с`);
@@ -160,14 +179,15 @@ function updateHUD() {
   renderWeaponBar();
 }
 function upgradeCard(id, index, targetMode = false) {
-  const def = UPGRADES[id], current = run.upgrades[id] || 0, button = document.createElement('button');
+  const def = ACTIVE_SKILLS[id] || SUPPORT_GEMS[id] || UPGRADES[id], current = run.upgrades[id] || 0, button = document.createElement('button');
   button.className = 'upgrade-card'; button.type = 'button'; button.dataset.upgrade = id;
   const number = document.createElement('span'); number.className = 'card-number'; number.textContent = index + 1;
   const icon = document.createElement('span'); icon.className = 'upgrade-icon'; icon.textContent = def.icon; icon.style.color = def.color;
-  if (def.type === 'weapon' || def.type === 'support') { paintIcon(icon, def.type === 'support' ? 12 : gemFrames[id] ?? 10); icon.textContent = ''; }
-  const type = document.createElement('span'); type.className = 'upgrade-type'; type.textContent = targetMode ? 'СВЯЗАТЬ ПОДДЕРЖКУ' : def.type === 'weapon' ? current ? 'УЛУЧШЕНИЕ УМЕНИЯ' : 'НОВЫЙ КАМЕНЬ УМЕНИЯ' : def.type === 'support' ? 'КАМЕНЬ ПОДДЕРЖКИ' : 'ПАССИВНЫЙ ДАР';
+  if (def.type === 'support') {paintIcon(icon,12);icon.textContent='';} else if (def.type === 'weapon') paintGemIcon(icon,id);
+  const libraryOnly = !current && def.type === 'weapon' && run.activeSkills.length >= 4;
+  const type = document.createElement('span'); type.className = 'upgrade-type'; type.textContent = targetMode ? 'СВЯЗАТЬ ПОДДЕРЖКУ' : def.type === 'weapon' ? current ? 'УЛУЧШЕНИЕ УМЕНИЯ' : libraryOnly ? 'НОВЫЙ КАМЕНЬ · В БИБЛИОТЕКУ' : 'НОВЫЙ КАМЕНЬ УМЕНИЯ' : def.type === 'support' ? 'КАМЕНЬ ПОДДЕРЖКИ' : 'ПАССИВНЫЙ ДАР';
   const title = document.createElement('h3'); title.textContent = def.name;
-  const description = document.createElement('p'); description.textContent = targetMode ? `${UPGRADES[pendingSupport].name} изменит только это умение.` : def.description.replace(/^(Адаптация: |Наш баланс: )/, '');
+  const description = document.createElement('p'); description.textContent = targetMode ? `${UPGRADES[pendingSupport].name} изменит только это умение.` : def.description.replace(/^(Адаптация: |Наш баланс: )/, '') + (libraryOnly ? ' Активируй в сборке вместо одного из четырёх умений.' : '');
   const level = document.createElement('div'); level.className = 'upgrade-level';
   const levelText = document.createElement('span'); levelText.textContent = targetMode ? `${UPGRADES[pendingSupport].name}` : def.type === 'support' ? 'ВЫБОР СВЯЗАННОГО УМЕНИЯ →' : `УРОВЕНЬ ${current} → ${current + 1}`;
   const detail = document.createElement('span'); detail.textContent = targetMode ? 'СВЯЗАТЬ →' : def.type === 'support' ? '◆—◆' : `ИЗ ${def.max}`;
@@ -193,19 +213,15 @@ function showUpgrades(targetMode = false) {
 }
 function finishChoice() {
   pendingSupport = null; audio.play('choose');
-  if (run.phase === 'upgrade') showUpgrades();
-  else if (run.phase === 'loot') showLoot();
-  else if (run.phase === 'ascendancy') showAscendancy();
-  else { screen = 'playing'; syncScreens(); }
-  updateHUD();
+  routeRunPhase(); updateHUD();
 }
 
 function itemCard(target, item) {
-  renderItemCard(target,item,{fallbackIcon:(element,gear)=>paintIcon(element,itemFrame(gear))});
+  renderItemCard(target,item,{modern:run?.mode === 'waves',fallbackIcon:(element,gear)=>paintIcon(element,itemFrame(gear))});
 }
 function showLoot() {
   if (!run.pendingItem) return;
-  screen = 'loot';
+  screen = 'loot'; $('lootError').textContent = '';
   const replacement=lootReplacement(run),removed=(replacement.items||[replacement]).filter(entry=>entry.item),current=$('currentItem');
   current.classList.toggle('replacement-stack',removed.length>1);
   if(removed.length>1){
@@ -215,30 +231,22 @@ function showLoot() {
   itemCard($('newItem'), run.pendingItem);renderEquipmentDelta($('equipmentDelta'),run,run.pendingItem);
   syncScreens(); announce(`Найден предмет ${run.pendingItem.name}.`);
 }
-function resolveLoot(take) {
+function resolveLoot(action) {
   if (!run || run.phase !== 'loot') return;
-  equipLoot(run, take); audio.play('choose');
-  if (run.phase === 'upgrade') showUpgrades();
-  else if (run.phase === 'loot') showLoot();
-  else if (run.phase === 'ascendancy') showAscendancy();
-  else { screen = 'playing'; syncScreens(); }
-  updateHUD();
+  if (!resolveModernLoot(run, action)) { $('lootError').textContent = run.actionError || 'Недостаточно места в инвентаре. Освободи ячейки или оставь предмет.'; return; }
+  $('lootError').textContent = ''; audio.play('choose');
+  routeRunPhase(); updateHUD();
 }
-function showBuild() {
-  if (!run || !['playing', 'paused'].includes(run.phase)) return;
-  buildReturn = screen; if (run.phase === 'playing') setPaused(run, true);
+function showBuild(focus = true) {
+  if (!run || !['playing', 'paused', 'intermission'].includes(run.phase)) return;
+  if (screen !== 'build') buildReturn = screen;
+  if (run.phase === 'playing') setPaused(run, true);
+  $('buildCloseButton').textContent = buildReturn === 'pause' ? 'Назад к паузе' : buildReturn === 'wave' ? 'К передышке' : 'Вернуться в ночь';
   screen = 'build'; const skills = $('buildSkills'); skills.replaceChildren();
   renderCharacterSheet();
-  for (const [id, level] of Object.entries(run.upgrades).filter(([id]) => UPGRADES[id]?.type === 'weapon')) {
-    const block = document.createElement('div'); block.className = 'skill-link-block';
-    const title = document.createElement('h4'); title.style.color = UPGRADES[id].color; title.textContent = `${UPGRADES[id].icon} ${UPGRADES[id].name} · ${level}`;
-    const links = document.createElement('div'); links.className = 'linked-supports';
-    for (const [support, rank] of Object.entries(run.links?.[id] || {})) { const label = document.createElement('span'); label.textContent = `◆ ${UPGRADES[support].name} ${rank}`; links.append(label); }
-    if (!links.childElementCount) { const label = document.createElement('span'); label.className = 'empty-link'; label.textContent = '◇ Два свободных гнезда поддержки'; links.append(label); }
-    block.append(title, links); skills.append(block);
-  }
+  renderGemBuild(run, skills, () => refreshBuild());
   const values = stats(run), attributes = document.createElement('p'); attributes.className = 'build-attributes';
-  attributes.textContent = `Урон: ${Math.round(values.damage)} · Скорость: ${Math.round(values.speed)} · Восстановление: ${values.regen.toFixed(1)}/с`; skills.append(attributes);
+  attributes.textContent = `База урона: ${Math.round(values.damage)} · Скорость: ${Math.round(values.speed)} · Восстановление: ${values.regen.toFixed(1)}/с`; skills.append(attributes);
   const uniqueEffects = uniqueSummary(run);
   if (uniqueEffects.flask.name) {
     const label = document.createElement('p'); label.className = 'build-attributes';
@@ -249,7 +257,7 @@ function showBuild() {
   }
   $('buildEquipment').replaceChildren(...Object.keys(slotNames).map(slot => {
     const wrapper = document.createElement('div'), caption = document.createElement('div'); caption.className = 'item-caption'; caption.textContent = slotNames[slot];
-    const card = document.createElement('div'); card.className = 'item-card compact'; itemCard(card, run.equipment?.[slot]); wrapper.append(caption, card); return wrapper;
+    const card = document.createElement('div'); card.className = 'item-card compact'; itemCard(card, run.equipment?.[slot]); wrapper.append(caption, card); if (run.equipment?.[slot]) wrapper.append(unequipButton(run,slot,refreshBuild,$('inventoryError'))); return wrapper;
   }));
   if (run.mercenary) {
     const companion = document.createElement('div'); companion.className = 'companion-loadout';
@@ -261,12 +269,18 @@ function showBuild() {
     for (const item of items) { const card = document.createElement('div'); card.className = 'item-card compact'; itemCard(card, item); companion.append(card); }
     $('buildEquipment').append(companion);
   }
-  syncScreens();
+  renderInventory(run,{grid:$('inventoryGrid'),inspection:$('inventoryInspection'),title:$('inventoryTitle'),filter:$('inventoryFilter'),sort:$('inventorySort'),error:$('inventoryError')},refreshBuild);
+  skills.append(Object.assign(document.createElement('p'),{className:'build-attributes',textContent:'Пределы восстановления Duskbound: реген 8% жизни/с; непрерывное восстановление 25%/с; мгновенное 10%/с. Лечебный флакон действует отдельно.'}));
+  syncScreens(focus);
+}
+function refreshBuild() {
+  const previous = buildReturn, focusKey=document.activeElement?.dataset.uiFocus; showBuild(false); buildReturn = previous; updateHUD();
+  if(focusKey) [...$('buildScreen').querySelectorAll('[data-ui-focus]')].find(node=>node.dataset.uiFocus===focusKey)?.focus({preventScroll:true});
 }
 function renderCharacterSheet() {
   const summary = classSummary(run);
   $('buildTitle').textContent = `${classLabels[summary.classId] || summary.className}${summary.ascendancyName ? ` · ${ascendancyName(run.classState.ascendancyId)}` : ''}`;
-  $('characterSheet').replaceChildren(...[['УРОВЕНЬ', run.level], ['СИЛА', summary.strength], ['ЛОВКОСТЬ', summary.dexterity], ['ИНТЕЛЛЕКТ', summary.intelligence], ['ЗДОРОВЬЕ', Math.round(summary.life)], ['МАНА', Math.round(summary.mana)], ['МЕТКОСТЬ', Math.round(summary.accuracy)], ['УКЛОНЕНИЕ', Math.round(summary.evasion)], ['БРОНЯ', Math.round(summary.armour)], ['ЭНЕРГОЩИТ', Math.round(summary.energyShield)], ['СОПР. ОГНЮ', `${Math.round(summary.fire * 100)}%`], ['СОПР. ХОЛОДУ', `${Math.round(summary.cold * 100)}%`], ['СОПР. МОЛНИИ', `${Math.round(summary.lightning * 100)}%`], ['СОПР. ХАОСУ', `${Math.round(summary.chaos * 100)}%`]].map(([name, value]) => { const block = document.createElement('div'); const number = document.createElement('strong'); number.textContent = value; const label = document.createElement('span'); label.textContent = name; block.append(number, label); return block; }));
+  $('characterSheet').replaceChildren(...[['УРОВЕНЬ', run.level], ['СИЛА', summary.strength], ['ЛОВКОСТЬ', summary.dexterity], ['ИНТЕЛЛЕКТ', summary.intelligence], ['ЗДОРОВЬЕ', Math.round(summary.life)], ['МЕТКОСТЬ', Math.round(summary.accuracy)], ['УКЛОНЕНИЕ', Math.round(summary.evasion)], ['БРОНЯ', Math.round(summary.armour)], ['ЭНЕРГОЩИТ', Math.round(summary.energyShield)], ['СОПР. ОГНЮ', `${Math.round(summary.fire * 100)}%`], ['СОПР. ХОЛОДУ', `${Math.round(summary.cold * 100)}%`], ['СОПР. МОЛНИИ', `${Math.round(summary.lightning * 100)}%`], ['СОПР. ХАОСУ', `${Math.round(summary.chaos * 100)}%`]].map(([name, value]) => { const block = document.createElement('div'); const number = document.createElement('strong'); number.textContent = value; const label = document.createElement('span'); label.textContent = name; block.append(number, label); return block; }));
   const actions = $('attributeActions');
   const focusedAttribute = actions.contains(document.activeElement) ? document.activeElement.dataset.attribute : null;
   actions.replaceChildren();
@@ -291,7 +305,7 @@ function renderCharacterSheet() {
 function showAscendancy() {
   screen = 'ascendancy'; const selected = run.classState.ascendancyId, summary = classSummary(run);
   $('ascendancyTitle').textContent = selected ? ascendancyName(selected) : 'Выбери восхождение';
-  $('ascendancyDescription').textContent = selected ? 'Исходные свойства узлов PoE 1. Малые узлы на пути выделяются вместе с ключевым.' : `${classLabels[summary.classId] || summary.className}. Этот путь определит твою силу до конца забега.`;
+  $('ascendancyDescription').textContent = selected ? 'Узлы PoE 1 с адаптацией для Duskbound: мана заменена энергощитом, восстановление ограничено. Малые узлы на пути выделяются вместе с ключевым.' : `${classLabels[summary.classId] || summary.className}. Этот путь определит твою силу до конца забега.`;
   $('ascendancyPoints').textContent = `ОЧКОВ ВОСХОЖДЕНИЯ: ${summary.ascendancyPoints} / 8`;
   const nodes = selected ? getNotables(selected, run) : getAscendancies(summary.classId);
   $('ascendancyOptions').classList.toggle('choosing-class', !selected);
@@ -319,14 +333,16 @@ function showAscendancy() {
 }
 function routeRunPhase() {
   if (run.phase === 'upgrade') showUpgrades(); else if (run.phase === 'loot') showLoot(); else if (run.phase === 'ascendancy') showAscendancy();
+  else if (run.phase === 'intermission') showWave(); else if (run.phase === 'victory') {screen = 'victory'; syncScreens();}
   else if (run.phase === 'dead' || run.phase === 'won') showResults(); else { screen = 'playing'; syncScreens(); }
 }
 function closeBuild() {
+  if (buildReturn === 'wave') { showWave(); return; }
   if (buildReturn === 'playing') { setPaused(run, false); screen = 'playing'; } else screen = 'pause';
   syncScreens();
 }
 function showResults() {
-  screen = 'result'; const won = run.phase === 'won';
+  screen = 'result'; const won = run.phase === 'won' || run.wave?.campaignWon;
   const record = run.score > profile.bestScore;
   if (!savedRun) {
     profile.runs++; if (won) profile.wins++;
@@ -335,17 +351,26 @@ function showResults() {
   }
   $('resultRune').textContent = won ? '☀' : '☾'; $('resultKicker').textContent = won ? 'ТЫ ВЕРНУЛ РАССВЕТ' : 'КАЖДАЯ НОЧЬ УЧИТ';
   $('resultTitle').textContent = won ? 'Тьма отступила' : 'До следующей искры';
-  $('resultDescription').textContent = won ? 'Brutus, Merveil, Dominus и Kitava повержены. Руины снова увидят солнце.' : 'Твоя магия ещё не угасла. Попробуй другую связку камней и вернись сильнее.';
+  $('resultDescription').textContent = run.phase === 'dead' && run.wave?.campaignWon ? `Рассвет завоёван. Бесконечный поход завершён на волне ${run.wave.number}; победа за 12 волн засчитана.` : won ? 'Brutus, Merveil, Dominus и Kitava повержены. Руины снова увидят солнце.' : 'Твоя магия ещё не угасла. Попробуй другую связку камней и вернись сильнее.';
   $('resultTime').textContent = formatTime(run.time); $('resultKills').textContent = run.kills; $('resultLevel').textContent = run.level;
   $('recordBanner').hidden = !record; audio.play(won ? 'won' : 'dead'); syncScreens(); announce(won ? 'Победа! Все четыре босса повержены.' : `Забег окончен. Прожито ${formatTime(run.time)}.`);
 }
 
-$('startButton').onclick = startRun; $('retryButton').onclick = startRun;
-$('restartButton').onclick = startRun; $('resumeButton').onclick = resumeRun;
+$('startButton').onclick = showStarter; $('retryButton').onclick = showStarter;
+$('restartButton').onclick = showStarter;
+$('starterConfirmButton').onclick = startRun; $('starterBackButton').onclick = returnMenu; $('resumeButton').onclick = resumeRun;
 $('menuButton').onclick = returnMenu; $('resultMenuButton').onclick = returnMenu;
 $('pauseButton').onclick = () => screen === 'pause' ? resumeRun() : pauseRun();
-$('buildButton').onclick = showBuild; $('buildCloseButton').onclick = closeBuild;
-$('equipButton').onclick = () => resolveLoot(true); $('skipItemButton').onclick = () => resolveLoot(false);
+$('pauseBuildButton').onclick = showBuild; $('buildButton').onclick = showBuild; $('buildCloseButton').onclick = closeBuild;
+$('equipButton').onclick = () => resolveLoot('equip'); $('stashItemButton').onclick = () => resolveLoot('inventory'); $('skipItemButton').onclick = () => resolveLoot('leave');
+$('inventoryFilter').onchange = refreshBuild; $('inventorySort').onchange = refreshBuild;
+$('flaskButton').onclick = () => { useLifeFlask(run); updateHUD(); };
+$('dashButton').onclick = () => { dash(run,movementInput()); updateHUD(); };
+$('shrineButton').onclick = () => { activateShrine(run); updateHUD(); };
+$('mapButton').onclick = toggleMap;
+$('waveBuildButton').onclick = showBuild;
+$('endlessButton').onclick = () => {if(continueEndless(run)) {routeRunPhase();updateHUD();}};
+$('finishButton').onclick = () => {if(finishRun(run)) routeRunPhase();};
 $('ascendancyContinue').onclick = () => { finishAscendancy(run); routeRunPhase(); updateHUD(); };
 $('soundButton').onclick = () => { audio.enabled = !audio.enabled; profile.sound = audio.enabled; audio.unlock(); audio.play('choose'); updateSound(); persist(); };
 $('lowEffects').onchange = event => { renderer.lowEffects = event.target.checked; profile.lowEffects = renderer.lowEffects; persist(); };
@@ -358,7 +383,7 @@ $('helpCloseButton').onclick = () => { if (helpReturn === 'playing') { screen = 
 document.addEventListener('keydown', event => {
   const key = event.key.toLowerCase();
   if (event.key === 'Tab' && overlayIds[screen]) {
-    const focusable = [...$(overlayIds[screen]).querySelectorAll('button:not([disabled]), a[href], input:not([disabled])')].filter(e => e.tabIndex >= 0 && e.getClientRects().length);
+    const focusable = [...$(overlayIds[screen]).querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), summary')].filter(e => e.tabIndex >= 0 && e.getClientRects().length);
     const first = focusable[0], last = focusable.at(-1);
     if (!focusable.includes(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); }
     else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
@@ -368,7 +393,9 @@ document.addEventListener('keydown', event => {
     if (screen === 'playing') pauseRun(); else if (screen === 'pause') resumeRun(); else if (screen === 'help') $('helpCloseButton').click(); else if (screen === 'build') closeBuild();
     event.preventDefault(); return;
   }
-  if (key === 'b' && screen === 'playing') { showBuild(); event.preventDefault(); return; }
+  if (event.key === 'Tab' && screen === 'playing') {event.preventDefault(); if(!event.repeat) toggleMap(); return;}
+  if (screen === 'playing' && !event.repeat && ['q','й',' ','e','у'].includes(key)) {event.preventDefault();if(key==='q'||key==='й')useLifeFlask(run);else if(key===' ')dash(run,movementInput());else activateShrine(run);updateHUD();return;}
+  if ((key === 'b' || key === 'i' || key === 'и' || key === 'ш') && screen === 'playing') { showBuild(); event.preventDefault(); return; }
   if (screen === 'upgrade' && /^[1-5]$/.test(key) && !event.repeat) {
     $('upgradeCards').querySelectorAll('.upgrade-card')[Number(key) - 1]?.click(); event.preventDefault(); return;
   }
@@ -396,12 +423,29 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) $('joys
 window.addEventListener('resize', () => { renderer.resize(); syncScreens(false); });
 $('arena').tabIndex = 0;
 
+function toggleMap() {
+  expandedMap = !expandedMap; $('minimapPanel').classList.toggle('expanded',expandedMap); $('mapButton').setAttribute('aria-pressed',String(expandedMap));
+}
+function movementInput() {
+  const has=(...values)=>values.some(value=>keys.has(value));
+  return {x:(has('d','в','arrowright')?1:0)-(has('a','ф','arrowleft')?1:0)+stick.x,y:(has('s','ы','arrowdown')?1:0)-(has('w','ц','arrowup')?1:0)+stick.y};
+}
+function showWave() {
+  screen = 'wave'; $('waveTitle').textContent = `Волна ${run.wave.number} зачищена`;
+  $('waveSummary').textContent = `${run.kills} повержено · уровень ${run.level} · следующий рубеж ${run.wave.number+1}${run.classState.ascendancyPoints > 0 ? ` · Восхождение: ${run.classState.ascendancyPoints} очк.` : ''}`;
+  $('waveBuildButton').textContent = run.classState.ascendancyPoints > 0 ? `Сборка и Восхождение · ${run.classState.ascendancyPoints} очк.` : 'Камни и инвентарь';
+  $('waveChoices').replaceChildren(...['normal',...(run.wave.offeredModifiers||[])].map(id=>{
+    const def=WAVE_MODIFIERS[id]||{name:'Обычная волна',description:'Без дополнительного риска.'};
+    const button=document.createElement('button');button.type='button';button.className='wave-choice';
+    const title=document.createElement('strong');title.textContent=def.name;const copy=document.createElement('span');copy.textContent=def.description;button.append(title,copy);
+    button.onclick=()=>{if(nextWave(run,id)){routeRunPhase();updateHUD();}};return button;
+  }));syncScreens();
+}
+
 function frame(now) {
   const dt = lastFrame ? Math.max(0, Math.min(.05, (now - lastFrame) / 1000)) : 0; lastFrame = now;
   if (run && screen === 'playing') {
-    const has = (...values) => values.some(value => keys.has(value));
-    const input = { x: (has('d', 'в', 'arrowright') ? 1 : 0) - (has('a', 'ф', 'arrowleft') ? 1 : 0) + stick.x, y: (has('s', 'ы', 'arrowdown') ? 1 : 0) - (has('w', 'ц', 'arrowup') ? 1 : 0) + stick.y };
-    tick(run, dt, input);
+    tick(run, dt, movementInput());
     if (run.kills > lastKills) { audio.play('kill'); lastKills = run.kills; }
     if (run.player.hp < lastHP - 1) audio.play('hurt'); lastHP = run.player.hp;
     if (run.xp > lastXP) audio.play('pickup'); lastXP = run.xp;
@@ -410,6 +454,7 @@ function frame(now) {
   }
   const inMenu = !run || screen === 'menu' || (screen === 'help' && helpReturn === 'menu');
   renderer.render(inMenu ? preview : run, { menu: inMenu, clock: now / 1000, character: inMenu ? selectedClass : run.classState?.classId || run.character });
+  if (run && !$('minimapPanel').hidden) drawMinimap($('minimap'),run,expandedMap);
   requestAnimationFrame(frame);
 }
 updateSound(); updateMenu(); makePreview(); syncScreens(false); requestAnimationFrame(frame);

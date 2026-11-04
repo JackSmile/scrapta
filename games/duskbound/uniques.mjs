@@ -1,3 +1,4 @@
+import {recoverInstant} from './recovery.mjs';
 import {prepareEncounterDamage,proximityBlocks} from './encounters.mjs';
 import {EXPANSION_UNIQUE_IDS,makeExpansionUnique} from './expansion-uniques.mjs';
 const OLD_UNIQUE_IDS=['dying-sun','nebulis','cloak-of-flame','headhunter','death-rush'];
@@ -25,7 +26,7 @@ export function tickFlask(run,durationIncrease=0){const b=combatState(run),f=fla
 export function uniqueKilled(run,enemy){
  const b=combatState(run),p=run.player;
  const personal=(enemy.killActor?.kind||(enemy.killedByMinion?'minion':'player'))==='player';
- if(personal&&p.hp>0)p.hp=Math.min(p.maxHp,p.hp+p.maxHp*rawGear(run,'lifeOnKill'));
+ if(personal&&p.hp>0)recoverInstant(run,p.maxHp*rawGear(run,'lifeOnKill'));
  const duration=rawGear(run,'adrenalineDuration');if(personal&&duration>0&&!(b.adrenalineUntil>run.time))b.adrenalineUntil=run.time+duration;
  if(rawGear(run,'stealRareModifiers')&&enemy.elite){
   b.stolenModifiers=stolenModifiers(run);

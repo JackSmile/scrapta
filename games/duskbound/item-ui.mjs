@@ -1,7 +1,7 @@
-import { equipLoot, lootReplacement, skillStats, stats } from './core.mjs';
+import { equipLoot, equipInventory, resolveLoot, ACTIVE_SKILLS, lootReplacement, skillStats, stats } from './core.mjs';
 import { classSummary } from './classes.mjs';
 
-export const SLOT_NAMES = Object.freeze({weapon:'ОРУЖИЕ',body:'ДОСПЕХ',flask:'ФЛАКОН',belt:'ПОЯС',ring:'КОЛЬЦО',helmet:'ШЛЕМ',shield:'ЩИТ',offhand:'ВТОРОЕ ОРУЖИЕ',quiver:'КОЛЧАН',amulet:'АМУЛЕТ',gloves:'ПЕРЧАТКИ',boots:'САПОГИ'});
+export const SLOT_NAMES = Object.freeze({lifeFlask:'ЛЕЧЕБНЫЙ ФЛАКОН',weapon:'ОРУЖИЕ',body:'ДОСПЕХ',flask:'ФЛАКОН',belt:'ПОЯС',ring:'КОЛЬЦО',helmet:'ШЛЕМ',shield:'ЩИТ',offhand:'ВТОРОЕ ОРУЖИЕ',quiver:'КОЛЧАН',amulet:'АМУЛЕТ',gloves:'ПЕРЧАТКИ',boots:'САПОГИ'});
 const ART = Object.freeze({
   'Aegis Aurora':'aegis-aurora', "Saffell's Frame":'saffells-frame', "Inpulsa's Broken Heart":'inpulsas-broken-heart', "Daresso's Defiance":'daressos-defiance',
   'Crown of Eyes':'crown-of-eyes','Yoke of Suffering':'yoke-of-suffering','Eye of Innocence':'eye-of-innocence',"Berek's Respite":'bereks-respite',
@@ -47,15 +47,20 @@ export function paintItemImage(element,item,fallback){
   const image=document.createElement('img'); image.alt='';image.decoding='async';image.src=new URL(`./assets/uniques/${id}.png`,import.meta.url).href;element.append(image);
 }
 
-export function renderItemCard(target,item,{fallbackIcon}={}){
+export function displayItemModifiers(item,modern=false){
+ const lines=Array.isArray(item?.sourceStats)?item.sourceStats:Object.entries(item?.mods||{}).map(([key,value])=>Number.isFinite(value)?modLabels[key]?.(value):null).filter(Boolean);
+ if(!modern)return [...lines];
+ return lines.map(line=>line.replace(/\+([\d.]+) к максимуму маны/g,(_,n)=>`+${Number((Number(n)*.2).toFixed(2))} к максимуму энергощита (адаптация)`).replace(/Восстанавливает ([\d.]+) маны за убитого врага/g,(_,n)=>`Восстанавливает ${Number((Number(n)*.2).toFixed(2))} энергощита за убитого врага (адаптация)`).replace(/([\d.]+)% урона атак похищается в виде маны/g,'$1% урона атак похищается в виде энергощита; предел 10% ES/с (адаптация)'));
+}
+export function renderItemCard(target,item,{fallbackIcon,modern=false}={}){
   target.replaceChildren();target.style.setProperty('--item-color',item?.color||'#8b9a7d');
   if(!item){const empty=document.createElement('p');empty.className='empty-item';empty.textContent='Пустой слот';target.append(empty);return;}
   const icon=document.createElement('span');icon.className='item-icon';paintItemImage(icon,item,fallbackIcon);
   const rarity=document.createElement('div');rarity.className='item-rarity';rarity.textContent=`${rarities[item.rarity]||'ПРЕДМЕТ'} · ${SLOT_NAMES[item.slot]||''}${item.twoHanded?' · ДВУРУЧНОЕ':''}`;
   const title=document.createElement('h4');title.textContent=item.name;
-  const description=document.createElement('p');description.textContent=item.rarity==='unique'?flavour[item.uniqueId]||item.description||'':item.slot==='flask'?'Бонусы действуют во время эффекта. Флакон используется автоматически.':item.rarity==='normal'?'Снаряжение изгнанника.':'';
+  const description=document.createElement('p');description.textContent=item.rarity==='unique'?flavour[item.uniqueId]||item.description||'':item.slot==='lifeFlask'?`Восстанавливает ${Math.round((item.recoveryFraction || [.3,.4,.5][(item.tier||1)-1] || .3)*100)}% жизни за 2 секунды. Три применения; замена не пополняет заряды.`:item.slot==='flask'?'Бонусы действуют во время эффекта. Флакон используется автоматически.':item.rarity==='normal'?'Снаряжение изгнанника.':'';
   const mods=document.createElement('ul');
-  const lines=Array.isArray(item.sourceStats)?item.sourceStats:Object.entries(item.mods||{}).map(([key,value])=>Number.isFinite(value)?modLabels[key]?.(value):null).filter(Boolean);
+  const lines=displayItemModifiers(item,modern);
   for(const text of lines){const li=document.createElement('li');li.textContent=text;mods.append(li);}
   target.append(icon,rarity,title,description,mods);
 }
@@ -63,27 +68,29 @@ export function renderItemCard(target,item,{fallbackIcon}={}){
 // Project both sides on independent clones: opening a comparison must not equip, roll or advance the live run.
 export function equipmentProjection(run,item){
   const before=structuredClone(run),after=structuredClone(run);
-  after.phase='loot';after.pendingItem=structuredClone(item);equipLoot(after,true);
+  let canEquip=true;
+  if(run.mode==='waves'&&run.inventory?.some(entry=>entry.id===item.id)){after.phase='paused';canEquip=equipInventory(after,item.id);}
+  else {after.phase='loot';after.pendingItem=structuredClone(item);if(run.mode==='waves')canEquip=resolveLoot(after,'equip');else equipLoot(after,true);}
   const read=current=>({ ...classSummary(current),speed:stats(current).speed,
-    ...Object.fromEntries(['bolt','orbit','nova','lightning','minion'].map(id=>[id,skillStats(current,id).damage])) });
-  return {before:read(before),after:read(after),replacement:lootReplacement(run,item)};
+    ...Object.fromEntries(Object.keys(current.mode==='waves'?ACTIVE_SKILLS:{bolt:1,orbit:1,nova:1,lightning:1,minion:1}).map(id=>[id,skillStats(current,id).damage])) });
+  return {before:read(before),after:read(after),replacement:lootReplacement(run,item),canEquip,error:after.actionError};
 }
 
 export function renderEquipmentDelta(target,run,item){
-  target.replaceChildren();const {before,after}=equipmentProjection(run,item);
+  target.replaceChildren();const {before,after,canEquip,error}=equipmentProjection(run,item);
   const title=document.createElement('strong');title.textContent='СРАЗУ ПОСЛЕ ЭКИПИРОВКИ';target.append(title);
   const list=document.createElement('div');list.className='equipment-deltas';
   const fields=[['life','Жизнь'],['mana','Мана'],['energyShield','Энергощит'],['armour','Броня'],['evasion','Уклонение'],['accuracy','Меткость'],['speed','Скорость'],['fire','Огонь','%'],['cold','Холод','%'],['lightning','Молния','%'],['chaos','Хаос','%']];
-  for(const [key,label,unit] of fields){
+  for(const [key,label,unit] of fields.filter(([key])=>run.mode!=='waves'||key!=='mana')){
     const previous=Math.round((before[key]||0)*(unit?100:1)),next=Math.round((after[key]||0)*(unit?100:1));
     if(previous===next)continue;
     const row=document.createElement('span');row.className=next>previous?'gain':'loss';row.textContent=`${label} ${previous}${unit||''} → ${next}${unit||''}`;list.append(row);
   }
-  for(const [key,label] of [['bolt','Winter Orb'],['orbit','Blade Vortex'],['nova','Righteous Fire'],['lightning','Kinetic Fusillade'],['minion','Raise Spectre']]){
+  for(const [key,label] of Object.entries(ACTIVE_SKILLS).map(([id,def])=>[id,def.name])){
     if(!run.upgrades[key])continue;
     const a=Math.round(before[key]),b=Math.round(after[key]);if(a===b)continue;
     const row=document.createElement('span');row.className=b>a?'gain':'loss';row.textContent=`${label}: ${a} → ${b} урона`;list.append(row);
   }
-  const note=document.createElement('p');note.textContent=list.childElementCount?'Условные эффекты срабатывают в бою, как указано в свойствах предмета.':'Постоянные характеристики не меняются. Особые эффекты указаны в свойствах предмета.';
+  const note=document.createElement('p');note.textContent=!canEquip ? error || 'Недостаточно места в сумке для снятого снаряжения.' : list.childElementCount?'Условные эффекты срабатывают в бою, как указано в свойствах предмета.':'Постоянные характеристики не меняются. Особые эффекты указаны в свойствах предмета.';
   target.append(list,note);
 }
