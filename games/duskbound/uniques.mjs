@@ -1,10 +1,12 @@
+import {NEW_UNIQUE_IDS,makeRelicUnique} from './relics-uniques.mjs';
 import {recoverInstant} from './recovery.mjs';
 import {prepareEncounterDamage,proximityBlocks} from './encounters.mjs';
 import {EXPANSION_UNIQUE_IDS,makeExpansionUnique} from './expansion-uniques.mjs';
 const OLD_UNIQUE_IDS=['dying-sun','nebulis','cloak-of-flame','headhunter','death-rush'];
 const OLD_UNIQUE_NAMES=['Dying Sun','Nebulis','Cloak of Flame','Headhunter','Death Rush'];
-export const UNIQUE_IDS=Object.freeze([...OLD_UNIQUE_IDS,...EXPANSION_UNIQUE_IDS]);
+export const UNIQUE_IDS=Object.freeze([...OLD_UNIQUE_IDS,...EXPANSION_UNIQUE_IDS,...NEW_UNIQUE_IDS]);
 export function makeUnique(uniqueId,id,random=()=>.5){
+ if(NEW_UNIQUE_IDS.includes(uniqueId))return makeRelicUnique(uniqueId,id);
  if(EXPANSION_UNIQUE_IDS.includes(uniqueId))return makeExpansionUnique(uniqueId,id,random);
  const index=OLD_UNIQUE_IDS.indexOf(uniqueId);if(index<0)throw new RangeError('Unknown unique '+uniqueId);
  let first=true;return rollUnique({},id,()=>{if(first){first=false;return (index+.5)/5;}return random();});
@@ -39,7 +41,8 @@ export function reflectMelee(run,enemy,{hit=true,spell=false,reflected=false,mel
 export function legacyResistances(run){const cap=k=>Math.min(.9,.75+rawGear(run,`max${k}Resistance`)+stolenStat(run,`max${k}Resistance`));return Object.fromEntries(['Fire','Cold','Lightning','Chaos'].map(k=>[k.toLowerCase(),Math.max(-.6,Math.min(cap(k),rawGear(run,`${k.toLowerCase()}Resistance`)+stolenStat(run,`${k.toLowerCase()}Resistance`)))]));}
 export function nebulisIncrease(run,resistances){return rawGear(run,'elementalPerResistance')*['fire','cold','lightning'].reduce((n,k)=>n+Math.max(0,Math.round(resistances[k]*1e8)/1e6-75),0);}
 export function rollUnique(run,id,random){
- const names=[...OLD_UNIQUE_NAMES,...(run.classState?[...EXPANSION_UNIQUE_IDS,'Duskbound: Колчан дозорного','Duskbound: Обет спутника','Duskbound: Щит рассвета']:[])];const name=names[Math.floor(random()*names.length)];
+ const names=[...OLD_UNIQUE_NAMES,...(run.mode==='waves'?NEW_UNIQUE_IDS:[]),...(run.classState?[...EXPANSION_UNIQUE_IDS,'Duskbound: Колчан дозорного','Duskbound: Обет спутника','Duskbound: Щит рассвета']:[])];const name=names[Math.floor(random()*names.length)];
+ if(NEW_UNIQUE_IDS.includes(name))return makeRelicUnique(name,id);
  if(EXPANSION_UNIQUE_IDS.includes(name))return makeExpansionUnique(name,id,random);
  if(name.startsWith('Duskbound:')){
   const quiver=name.includes('Колчан'),amulet=name.includes('Обет'),slot=quiver?'quiver':amulet?'amulet':'shield';

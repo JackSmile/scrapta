@@ -8,6 +8,8 @@ const combinations = {
   blades: ['knives','orbit','bladefall','flicker'],
   embers: ['fireball','trap','nova','spirits'],
   plague: ['drain','toxic','minion','cyclone'],
+  winter: ['frostBomb','comet','iceStrike','iceNova'],
+  conduit: ['flameWall','ballLightning','stormOrb','spark'],
 };
 const skills = [
   ...Object.values(ACTIVE_SKILLS).map(skill => [skill.id, skill.tags.slice(0,3).join(' · ').toUpperCase(), skill.description]),
@@ -15,12 +17,14 @@ const skills = [
   ['blades','4 УМЕНИЯ · СТАЛЬ','Ethereal Knives + Blade Vortex + Bladefall + Flicker Strike.'],
   ['embers','4 УМЕНИЯ · ПЛАМЯ','Fireball + Fire Trap + Righteous Fire + Summon Raging Spirit.'],
   ['plague','4 УМЕНИЯ · СКВЕРНА','Essence Drain + Toxic Rain + Raise Spectre + Cyclone of Tumult.'],
+  ['winter','4 УМЕНИЯ · ВЕЧНАЯ ЗИМА','Frost Bomb + Comet + Ice Strike + Ice Nova. Exposure подготавливает ледяной удар.'],
+  ['conduit','4 УМЕНИЯ · ПРОВОДНИК','Flame Wall + Ball Lightning + Orb of Storms + Spark. Стена усиливает снаряды; сфера реагирует на заклинания.'],
 ];
 let selected = 'bolt', run, paused = false, lastFrame = 0;
 
 function resetScene() {
   run = createRun({ mode:'waves', classId: 'witch', startingSkill: combinations[selected]?.[0] || selected, seed: 1027 });
-  run.wave.active=false; run.activeSkills = combinations[selected] || [selected];
+  run.wave.active=false; run.expedition.encounter=null; run.activeSkills = combinations[selected] || [selected];
   run.upgrades = Object.fromEntries(run.activeSkills.map(id => [id, 4]));
   // Stationary preview targets keep actual attacks visible without progression or meaningful incoming damage.
   $('previewMetrics').dataset.damage='false';
@@ -44,7 +48,7 @@ function updateSelection() {
 
 for (const [id, tag] of skills) {
   const button = document.createElement('button'); button.type = 'button'; button.dataset.skill = id;
-  button.append(document.createTextNode(combinations[id] ? ({all:'Гроза',blades:'Сталь',embers:'Пламя',plague:'Скверна'}[id]) : UPGRADES[id].name));
+  button.append(document.createTextNode(combinations[id] ? ({all:'Гроза',blades:'Сталь',embers:'Пламя',plague:'Скверна',winter:'Вечная зима',conduit:'Проводник'}[id]) : UPGRADES[id].name));
   const label = document.createElement('span'); label.textContent = tag; button.append(label);
   button.onclick = () => { selected = id; updateSelection(); };
   $('skillPicker').append(button);

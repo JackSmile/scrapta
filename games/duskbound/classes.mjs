@@ -1,3 +1,4 @@
+import {charmResistance,charmHit,charmAilments,charmPrevents} from './relics-items.mjs';
 import {ACTIVE_SKILLS} from './gem-catalog.mjs';
 import {recoverInstant,recoverContinuous,tickLeech} from './recovery.mjs';
 import {enemyTargetable} from './encounters.mjs';
@@ -45,10 +46,10 @@ export function maxChargeCount(run,type){return type==='frenzy'&&has(run,47058)?
 export function effectiveChargeCount(run,type){const actual=run.classState?.combat[type]||0;return Object.values(run.equipment).some(g=>g?.countsAsMaximumChargeType===type)?maxChargeCount(run,type):['power','endurance'].includes(type)&&has(run,25651)?Math.max(4,actual):actual;}
 const onslaughtIncrease=run=>run.classState?.combat.onslaughtUntil>run.time?.2*(1+gear(run,'onslaughtEffect')):0;
 export function applyCorruptedBlood(run,{stacks=1,dps=2,duration=3,sourceId=null}={}){
- if(!run.classState||gear(run,'corruptedBloodImmune'))return false;
+ if(!run.classState||gear(run,'corruptedBloodImmune')||charmPrevents(run,'staunching'))return false;
  const previous=run.player.ailments.corruptedBlood,active=previous?.until>run.time?previous.stacks:0;
  const count=Math.min(10,Math.max(0,active+stacks));
- run.player.ailments.corruptedBlood={stacks:count,dps:Math.max(0,dps)*count,until:run.time+Math.max(0,duration),sourceId};return true;
+ run.player.ailments.corruptedBlood={stacks:count,dps:Math.max(0,dps)*count,until:run.time+Math.max(0,duration),sourceId};charmAilments(run);return true;
 }
 const ownedAilment=actor=>actor?.ownerId==='player'&&['player','totem','proxy'].includes(actor.kind);
 export function ownedAilmentTypes(run,enemy,owner=null){
@@ -61,7 +62,7 @@ export function ownedAilmentTypes(run,enemy,owner=null){
 // but a weaker, longer application can become active after the stronger one expires.
 function ailmentApplications(enemy,type,time){
  const field=type==='ignite'?'Dps':'Effect',key=type+'Applications';
- if(!enemy[key])enemy[key]=Number.isFinite(enemy[type+'Until'])?[{power:enemy[type+field]||0,until:enemy[type+'Until'],actor:enemy[type+'Actor']}]:[];
+ if(!enemy[key])enemy[key]=Number.isFinite(enemy[type+'Until'])?[{power:enemy[type+field]||0,until:enemy[type+'Until'],actor:enemy[type+'Actor'],skillId:enemy[type+'SkillId']}]:[];
  return enemy[key];
 }
 function strongestApplication(applications,time){
@@ -95,7 +96,7 @@ function selectAilment(enemy,type,time,prune=false){
  const field=type==='ignite'?'Dps':'Effect',applications=ailmentApplications(enemy,type,time);
  const active=applications.filter(a=>a.until>time&&(a.appliedAt??-Infinity)<=time);
  const strongest=strongestApplication(active,time);
- if(strongest){enemy[type+field]=strongest.power;enemy[type+'Until']=strongest.until;enemy[type+'Actor']=strongest.actor;}
+ if(strongest){enemy[type+field]=strongest.power;enemy[type+'Until']=strongest.until;enemy[type+'Actor']=strongest.actor;enemy[type+'SkillId']=strongest.skillId;}
  else {enemy[type+field]=0;if(type==='shock')enemy.shockStacks=0;}
  if(prune){
   const sameOwner=(a,b)=>a.actor?.kind===b.actor?.kind&&a.actor?.id===b.actor?.id&&a.actor?.ownerId===b.actor?.ownerId;
@@ -123,7 +124,7 @@ function applyTemporalChains(run,enemy,actor,effect){
  enemy.temporalChains={until:run.time+5,appliedAt:run.time,actor:{kind:actor.kind,ownerId:actor.ownerId},effect,history:history.slice(-100)};
 }
 function rememberBleed(enemy,time){
- if(enemy.bleedUntil!=null)(enemy.bleedHistory||=[]).push({until:enemy.bleedUntil,appliedAt:enemy.effectAppliedAt?.bleedUntil??-Infinity,endedAt:time,base:enemy.bleedBase,dps:enemy.bleedDps,aggravated:enemy.bleedAggravated,actor:enemy.bleedActor});
+ if(enemy.bleedUntil!=null)(enemy.bleedHistory||=[]).push({until:enemy.bleedUntil,appliedAt:enemy.effectAppliedAt?.bleedUntil??-Infinity,endedAt:time,base:enemy.bleedBase,dps:enemy.bleedDps,aggravated:enemy.bleedAggravated,actor:enemy.bleedActor,skillId:enemy.bleedSkillId});
  enemy.bleedHistory=(enemy.bleedHistory||[]).slice(-100);
 }
 const heal=(run,n)=>recoverInstant(run,n);
@@ -188,10 +189,10 @@ export function classStats(run){
  if(has(run,47058)&&effectiveChargeCount(run,'frenzy')>=2)accuracy*=1.2;
  const life=(38+12*run.level+strength/2+(has(run,35448)?100:0)+gear(run,'maxHp')+(run.upgrades.vitality||0)*25+(Number(run._bonuses?.maxHp)||0));
  const maxRes=Math.min(.9,.75+gear(run,'maxFireResistance'));
- const fire=clamp(gear(run,'fireResistance')+(m.fireResistance||0)+(m.elementalResistance||0)+(has(run,36017)?.3:0),-.6,maxRes);
+ const fire=clamp(gear(run,'fireResistance')+charmResistance(run,'fire')+(m.fireResistance||0)+(m.elementalResistance||0)+(has(run,36017)?.3:0),-.6,maxRes);
  const shared=(has(run,48480)?(gear(run,'fireResistance')+(m.fireResistance||0))*.5:0);
  const otherMax=has(run,32249)?maxRes:.75;
- const cold=clamp(gear(run,'coldResistance')+(m.elementalResistance||0)+shared+(has(run,36017)?.3:0),-.6,Math.min(.9,Math.max(otherMax,.75+gear(run,'maxColdResistance'))));
+ const cold=clamp(gear(run,'coldResistance')+charmResistance(run,'cold')+(m.elementalResistance||0)+shared+(has(run,36017)?.3:0),-.6,Math.min(.9,Math.max(otherMax,.75+gear(run,'maxColdResistance'))));
  const lightning=clamp(gear(run,'lightningResistance')+(m.elementalResistance||0)+shared+(has(run,36017)?.3:0),-.6,Math.min(.9,Math.max(otherMax,.75+gear(run,'maxLightningResistance'))));
  const chaos=clamp(gear(run,'chaosResistance')+(m.chaosResistance||0)+(has(run,25309)?.6:0),-.6,Math.min(.9,.75+gear(run,'maxChaosResistance')));
  return {strength,dexterity,intelligence,life,mana,maxMana,energyShield,evasion,accuracy,armour,fire,cold,lightning,chaos,m};
@@ -277,7 +278,7 @@ export function classSkillModifiers(run,id,values,ally=run.player){
  if(has(run,922))increased+=((m.mana||0)+(run.mode==='waves'?(m.energyShield||0):0)+.3)*.3;
  if(!minion&&b.adrenalineUntil>run.time)increased+=1;
  if(!minion)increased+=stolenStat(run,'damage')+(elemental?nebulisIncrease(run,s):0);
- let more=has(run,59920)&&!minion?1.4:1;
+ let more=(has(run,59920)&&!minion?1.4:1)*(1-gear(run,'lessPlayerDamage'));
  if(!minion)more*=1+effectiveChargeCount(run,'frenzy')*.04;
  if(has(run,47630)&&id==='bolt')more*=1.15;
  if(has(run,54159)&&minion)more*=1.1;
@@ -293,7 +294,7 @@ export function classSkillModifiers(run,id,values,ally=run.player){
  const supportBaseDamage=def?values.damage/Math.max(.001,1+baseIncrease):0;
  values.damage*=Math.max(0,1+baseIncrease+increased)/(1+baseIncrease)*more;
  if(attack&&run.equipment.weapon?.localModifiers)values.damage*=1+(run.equipment.weapon.localModifiers.physicalDamage||0);
- let rate=(attack?(m.attackSpeed||0):(m.castSpeed||0))+(has(run,36017)?.03*b.auras*(1+(m.auraEffect||0)):0)+(has(run,10099)?.02*b.auras*(1+(m.auraEffect||0)):0)+(has(run,10099)&&b.offeringUntil>run.time?.1:0);
+ let rate=(attack?(m.attackSpeed||0)+gear(run,'attackSpeed'):(m.castSpeed||0))+(has(run,36017)?.03*b.auras*(1+(m.auraEffect||0)):0)+(has(run,10099)?.02*b.auras*(1+(m.auraEffect||0)):0)+(has(run,10099)&&b.offeringUntil>run.time?.1:0);
  if(attack){values.cooldown/=1+(run.equipment.weapon?.localModifiers?.attackSpeed||0);rate+=(has(run,44297)?Math.floor(s.accuracy/150)*.01:0)+(has(run,24528)?b.rage*.01*(has(run,57560)?1.5:1):0)+(has(run,3184)&&recent(run,'rareKilled',20)?.1:0);}
  if(b.arcaneUntil>run.time&&!attack&&!minion)rate+=.2*(1+(m.arcaneEffect||0));
  if(!minion&&b.adrenalineUntil>run.time)rate+=.25;
@@ -307,7 +308,7 @@ export function classSkillModifiers(run,id,values,ally=run.player){
  values.area*=Math.sqrt(1+(!minion?gear(run,'uniqueArea'):0)+(m.area||0)+((has(run,11490)||has(run,10099))&&recent(run,'consumed')?.3:0));
  if(projectile)values.projectiles+=(has(run,26067)?2:0)+(has(run,34567)?1:0);
  values.chain=(def?(values.chain||0):0)+((projectile||def?.tags.includes('chain'))?((has(run,61627)?1:0)+(has(run,36072)?1:0)):0);
- values.projectileSpeed=1+(m.projectileSpeed||0);
+ values.projectileSpeed=1+(m.projectileSpeed||0)+gear(run,'projectileSpeed');
  const power=effectiveChargeCount(run,'power');
  if(id!=='nova'){
   values.critChance=Math.max(values.critChance,attack&&has(run,17315)?.08:attack&&run.equipment.weapon?.localBase?.critChance?run.equipment.weapon.localBase.critChance*(1+(run.equipment.weapon.localModifiers?.critChance||0)):.05)+(has(run,43122)?.0075:0)+(has(run,40276)?.003*power:0);
@@ -380,6 +381,7 @@ export function classIncomingDamage(run,damage,{type='physical',hit=true,spell=f
   if(kind==='physical'&&conversion)portions.push({type:'physical',amount:amount*(1-conversion)},{type:'fire',amount:amount*conversion});
   else portions.push({type:kind,amount});
  }
+ const received={};
  damage=portions.reduce((sum,part)=>{
   let amount=part.amount;
   if(has(run,40059)&&elementalType(part.type)&&enemy&&nearby(run,enemy))amount*=.92;
@@ -389,10 +391,12 @@ export function classIncomingDamage(run,damage,{type='physical',hit=true,spell=f
    if(part.type==='physical'){
     const endurance=effectiveChargeCount(run,'endurance');
     amount*=1-Math.min(.9,endurance*.04+(b.adrenalineUntil>run.time?.1:0)+(has(run,14603)?Math.min(.1,run.minions.filter(m=>m.hp>0).length*.01):0));
+    if(hit&&!spell&&!selfHit)amount=Math.max(0,amount-gear(run,'flatAttackPhysicalReduction'));
     if(hit)b.prevented.push({time:run.time,damage:before-amount});
    }
   }
   if(part.type!=='physical')amount*=1-(s[part.type]||0);
+  received[part.type]=(received[part.type]||0)+Math.max(0,amount);
   return sum+amount;
  },0);
  if(!selfHit)reflectMelee(run,enemy,{hit,spell,reflected,melee});
@@ -409,6 +413,12 @@ export function classIncomingDamage(run,damage,{type='physical',hit=true,spell=f
   if(!selfHit&&enemy?.kind==='cultist')p.curses=[{until:run.time+4,effect:.15}];
   if(run.mercenary?.hp>p.hp&&has(run,1564)){const share=Math.min(run.mercenary.hp,damage*.2);run.mercenary.hp-=share;damage-=share;}
   if(run.sentinel?.hp>0&&has(run,4494)){const share=Math.min(run.sentinel.hp,damage*.2);run.sentinel.hp-=share;damage-=share;}
+ }
+ if(hit&&!selfHit&&damage>0){
+  // Charms observe actually received types after taken-as conversion and mitigation, before ES absorption.
+  const receivedTotal=Object.values(received).reduce((sum,value)=>sum+value,0);
+  for(const kind of Object.keys(received))received[kind]*=receivedTotal?damage/receivedTotal:0;
+  b.hitSerial=(b.hitSerial||0)+1;charmHit(run,received,b.hitSerial);charmAilments(run);
  }
  const shield=Math.min(p.energyShield,damage);p.energyShield-=shield;damage-=shield;
  // Wave ES already absorbs all incoming damage; the original secondary resource share is redundant.
@@ -454,8 +464,9 @@ export function classHit(run,enemy,damage,context={}){
  let critical=false;
  if(!isDot){
   if(isAttack&&mercenary){const accuracy=classAllyStats(run,mercenary).accuracy,evasion=(enemy.evasion||5)*(enemy.blindUntil>run.time?1-(enemy.blindEffect||.2):1);if(random()>clamp(accuracy/(accuracy+evasion),.05,1))return 0;}
-  if(isAttack&&skillOwner&&run.classState){if(personal)b.attacked=run.time;const evasion=(enemy.evasion||5)*(enemy.blindUntil>run.time?1-(enemy.blindEffect||.2):1);if(!(own(56967)&&enemy.tauntUntil>run.time)&&random()>clamp(s.accuracy/(s.accuracy+evasion),.05,1))return 0;}
+  if(isAttack&&skillOwner&&run.classState){if(personal)b.attacked=run.time;const evasion=(enemy.evasion||5)*(enemy.blindUntil>run.time?1-(enemy.blindEffect||.2):1);if(!(personal&&gear(run,'cannotEvadeAttacks'))&&!(own(56967)&&enemy.tauntUntil>run.time)&&random()>clamp(s.accuracy/(s.accuracy+evasion),.05,1))return 0;}
   else if(personal&&run.classState&&!context.secondary)b.cast=run.time;
+  if(enemy.block>0&&random()<Math.min(.75,enemy.block))return 0;
   let chance=context.critChance??(context.secondary?0:.05);if(own(21264)&&enemy.hp>enemy.maxHp*.5)chance*=2;
   critical=context.critical??random()<Math.min(1,chance);
   if(critical&&mercenary&&itemGear('frenzyOnCrit')){const combat=mercenary.combat;combat.frenzy=Math.min(3,(combat.frenzy||0)+1);combat.frenzyUntil=run.time+10;}
@@ -511,11 +522,12 @@ export function classHit(run,enemy,damage,context={}){
  const largest=Object.entries(pieces).sort((a,b)=>b[1]-a[1])[0]?.[0]||type;
  if(own(61259)&&elementalType(largest)){enemy.exposure={type:largest,amount:.35,until:run.time+4,appliedAt:run.time};b.exposed=run.time;}
  if(!(damage>0))return 0;
+ if(personal&&isAttack&&!context.secondary&&!context.triggered)recoverInstant(run,gear(run,'attackEsOnHit'),'energyShield');
  if(enemy.reflect&&skillOwner&&!context.noReflect){const reflected=classIncomingDamage(run,damage*enemy.reflect,{type,components:dealtComponents,reflected:true,random});run.player.hp=Math.max(0,run.player.hp-reflected);classAfterPlayerHit(run);}
  const storedImpale=(ailmentBase.physical||0)*.1;
  if(enemy.impales?.length){for(const impale of enemy.impales){damage+=impale.damage;impale.hits--;}enemy.impales=enemy.impales.filter(i=>i.hits>0);}
  if(skillOwner&&isAttack&&(m.impale||0)>random()){enemy.impales||=[];enemy.impales.push({damage:storedImpale,hits:has(run,13374)?6:5});b.impaled=run.time;}
- if(skillOwner&&isAttack&&random()<(m.bleed||0)){rememberBleed(enemy,run.time);setEnemyTimer(run,enemy,'bleedUntil',run.time+5*Math.max(.01,1+gear(run,'ailmentDuration')));enemy.bleedBase=(ailmentBase.physical||0)*.7;enemy.bleedAggravated=has(run,15616);enemy.bleedDps=enemy.bleedBase*(enemy.bleedAggravated||enemy.moving&&!(enemy.freezeUntil>run.time)?3:1);enemy.bleedActor=actor;}
+ if(skillOwner&&isAttack&&random()<(m.bleed||0)){rememberBleed(enemy,run.time);setEnemyTimer(run,enemy,'bleedUntil',run.time+5*Math.max(.01,1+gear(run,'ailmentDuration')));enemy.bleedBase=(ailmentBase.physical||0)*.7;enemy.bleedAggravated=has(run,15616);enemy.bleedDps=enemy.bleedBase*(enemy.bleedAggravated||enemy.moving&&!(enemy.freezeUntil>run.time)?3:1);enemy.bleedActor=actor;enemy.bleedSkillId=context.skillId;}
  const poisonChance=skillOwner?(m.poison||0)+gear(run,'poisonChance'):(context.poisonChance||0);
  const poisonBase=(ailmentBase.physical||0)+(ailmentBase.chaos||0);
  if(poisonBase&&random()<poisonChance){
@@ -523,7 +535,7 @@ export function classHit(run,enemy,damage,context={}){
   const duration=2*Math.max(.01,1+(skillOwner?gear(run,'ailmentDuration')+(m.poisonDuration||0):0)+(own(19598)?Math.min(1,b.poisons.length*.05):0));
   let dps=poisonBase*.3*(own(19598)&&critical?1.2:1)*(skillOwner?1+(m.chaosDamage||0):1)*(own(25309)?1.15:1);
   if(own(1697)&&b.flaskUntil>run.time&&random()<.2)dps*=2;
-  (enemy.poisons||=[]).push({dps,until:run.time+duration,appliedAt:run.time,actor});enemy.poisons=enemy.poisons.slice(-100);
+  (enemy.poisons||=[]).push({dps,until:run.time+duration,appliedAt:run.time,actor,skillId:context.skillId});enemy.poisons=enemy.poisons.slice(-100);
  }
  const unbound=skillOwner&&b.unboundUntil>run.time;
  const ignite=own(53123)||unbound||((ailmentBase.fire||0)>0&&(critical||random()<(itemOwner?(skillOwner?m.ignite||0:0)+itemGear('igniteChance'):context.igniteChance||0)));
@@ -533,7 +545,7 @@ export function classHit(run,enemy,damage,context={}){
  const inflicted=[],durationScale=Math.max(.01,1+(skillOwner?m.ailmentDuration||0:0)+itemGear('ailmentDuration'));
  if(ignite&&!context.noElementalAilments){
   if(own(33645)){enemy.scorchStacks=Math.min(2,(enemy.scorchStacks||0)+1);setEnemyTimer(run,enemy,'scorchUntil',run.time+4*durationScale);enemy.scorchActor=actor;inflicted.push('scorch');}
-  else {const dps=(own(53123)||unbound?Object.values(ailmentBase).reduce((a,b)=>a+b,0):ailmentBase.fire||0)*.9*(skillOwner?1+(m.fireDot||0):1);applyAilment(enemy,'ignite',{power:dps,actor,until:run.time+4*(durationScale+(skillOwner?gear(run,'igniteDuration'):0))},run.time);inflicted.push('ignite');if(personal)eyeIgnited(run,random);else if(mercenary&&itemGear('eyeSelfHit'))classAllyDamage(run,mercenary,itemGear('eyeSelfHit'),{type:'fire',selfHit:true,cannotBlock:true,random});}
+  else {const dps=(own(53123)||unbound?Object.values(ailmentBase).reduce((a,b)=>a+b,0):ailmentBase.fire||0)*.9*(skillOwner?1+(m.fireDot||0):1);applyAilment(enemy,'ignite',{power:dps,actor,skillId:context.skillId,until:run.time+4*(durationScale+(skillOwner?gear(run,'igniteDuration'):0))},run.time);inflicted.push('ignite');if(personal)eyeIgnited(run,random);else if(mercenary&&itemGear('eyeSelfHit'))classAllyDamage(run,mercenary,itemGear('eyeSelfHit'),{type:'fire',selfHit:true,cannotBlock:true,random});}
  }
  if(shock&&!context.noElementalAilments){if(personal)b.shocked=run.time;let power;if(own(31364)){enemy.shockStacks=Math.min(50,(enemy.shockStacks||0)+1);power=.02*enemy.shockStacks;}else power=(own(27038)?.25:.1)*(1+(skillOwner?(m.shockEffect||0)+gear(run,'shockEffect'):0));applyAilment(enemy,'shock',{power,actor,until:run.time+2*durationScale},run.time);inflicted.push('shock');}
  if(chill&&!context.noElementalAilments){enemy.chillAppliedAt=run.time;enemy.chillActor=actor;enemy.chill=2*durationScale;enemy.chillEffect=own(40810)?Math.min(.4,.25*(1+(m.chillEffect||0))):.25;inflicted.push('chill');}
@@ -592,7 +604,7 @@ export function classKilled(run,enemy,damageEnemy,random=()=>rng(run)){
   if(personal&&gear(run,'berek'))for(const other of run.enemies.slice(0,180)){
    if(other===enemy||!enemyTargetable(other)||Math.hypot(other.x-enemy.x,other.y-enemy.y)>90)continue;
    if(enemy.igniteUntil>run.time){
-    applyAilment(other,'ignite',{until:enemy.igniteUntil,power:enemy.igniteDps,actor:{kind:'player',ownerId:'player'}},run.time);
+    applyAilment(other,'ignite',{until:enemy.igniteUntil,power:enemy.igniteDps,skillId:enemy.igniteSkillId,actor:{kind:'player',ownerId:'player'}},run.time);
     eyeIgnited(run,random);
    }
    if(enemy.shockUntil>run.time){applyAilment(other,'shock',{until:enemy.shockUntil,power:enemy.shockEffect,actor:{kind:'player',ownerId:'player'}},run.time);b.shocked=run.time;}
@@ -650,7 +662,7 @@ function advanceEnemyEffects(run,enemy,dt){
 }
 export function classTick(run,dt,{damageEnemy,projectile,skillStats}={}){
  if(!run.classState){tickFlask(run);return;}
- const b=run.classState.combat,s=classStats(run),p=run.player;
+ const b=run.classState.combat,s=classStats(run),p=run.player;charmAilments(run);
  for(const [ailment,value] of Object.entries(p.ailments)){
   if(value.until<=run.time){delete p.ailments[ailment];continue;}
   if(value.dps){if(ailment==='ignite'&&has(run,48480))continue;const taken=classIncomingDamage(run,value.dps*dt,{type:ailment==='ignite'?'fire':'physical',hit:false,enemy:run.enemies.find(e=>e.id===value.enemyId)});p.hp=Math.max(0,p.hp-taken);classAfterPlayerHit(run);}
@@ -689,22 +701,22 @@ export function classTick(run,dt,{damageEnemy,projectile,skillStats}={}){
   if(has(run,47630)&&nearby(run,enemy)&&Math.floor(run.time/4)!==enemy.frigidCycle){enemy.frigidCycle=Math.floor(run.time/4);if(!(enemy.freezeUntil>run.time)&&rng(run)<.5)setEnemyTimer(run,enemy,'freezeUntil',run.time+.4);}
   integrateIgniteApplications(enemy.igniteApplications,run.time,dt,(damage,active)=>{
    if(enemy.hp<=0)return false;
-   damageEnemy?.(enemy,damage,{type:'fire',isDot:true,prepared:true,ailment:'ignite',actor:active.actor});
+   damageEnemy?.(enemy,damage,{type:'fire',isDot:true,prepared:true,ailment:'ignite',actor:active.actor,skillId:active.skillId});
    return enemy.hp>0;
   });
   selectAilment(enemy,'ignite',run.time,true);
   const duration=effect=>Math.max(0,Math.min(run.time,effect.until,effect.endedAt??Infinity)-Math.max(run.time-dt,effect.appliedAt??-Infinity));
-  const currentBleed={until:enemy.bleedUntil,appliedAt:enemy.effectAppliedAt?.bleedUntil,base:enemy.bleedBase,dps:enemy.bleedDps,aggravated:enemy.bleedAggravated,actor:enemy.bleedActor};
+  const currentBleed={until:enemy.bleedUntil,appliedAt:enemy.effectAppliedAt?.bleedUntil,base:enemy.bleedBase,dps:enemy.bleedDps,aggravated:enemy.bleedAggravated,actor:enemy.bleedActor,skillId:enemy.bleedSkillId};
   for(const bleed of [...(enemy.bleedHistory||[]),currentBleed]){
    const active=duration(bleed),dps=(bleed.base??bleed.dps)*(bleed.base!=null&&(bleed.aggravated||enemy.moving&&!(enemy.freezeUntil>run.time))?3:1);
-   if(active>0&&enemy.hp>0)damageEnemy?.(enemy,dps*active,{type:'physical',isDot:true,prepared:true,actor:bleed.actor});
+   if(active>0&&enemy.hp>0)damageEnemy?.(enemy,dps*active,{type:'physical',isDot:true,prepared:true,actor:bleed.actor,skillId:bleed.skillId});
    if(bleed===currentBleed&&enemy.bleedUntil>run.time)enemy.bleedDps=dps;
   }
   enemy.bleedHistory=[];
-  for(const poison of enemy.poisons||[]){const active=duration(poison);if(active>0&&enemy.hp>0)damageEnemy?.(enemy,poison.dps*active,{type:'chaos',isDot:true,prepared:true,actor:poison.actor});}
+  for(const poison of enemy.poisons||[]){const active=duration(poison);if(active>0&&enemy.hp>0)damageEnemy?.(enemy,poison.dps*active,{type:'chaos',isDot:true,prepared:true,actor:poison.actor,skillId:poison.skillId});}
   enemy.poisons=(enemy.poisons||[]).filter(poison=>poison.until>run.time);
   if(enemy.temporalChains)enemy.temporalChains.history=[];
-  if(enemy.hp>0&&enemy.regen&&!(has(run,27096)&&nearby(run,enemy)))enemy.hp=Math.min(enemy.maxHp,enemy.hp+enemy.regen*dt);
+  if(enemy.hp>0&&enemy.regen&&!(has(run,27096)&&nearby(run,enemy)))enemy.hp=Math.min(enemy.maxHp,enemy.hp+enemy.regen*dt*(enemy.frostBombRegenUntil>run.time?.5:1));
  }
  if(has(run,1105)){
   b.totemTimer=(b.totemTimer||0)-dt;

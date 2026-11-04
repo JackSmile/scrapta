@@ -20,6 +20,12 @@ const skills=[
  ['strike','Lightning Strike','⚡','#e8d895','attack lightning melee projectile hit','Ближний удар выпускает три молнии веером.'],
  ['toxic','Toxic Rain','☂','#a1c778','attack chaos projectile area duration dot','Залп спор создаёт несколько областей хаос-урона со временем.'],
  ['bladefall','Bladefall','⋮','#b5d6c6','spell physical area duration hit','Пять последовательных залпов клинков падают на землю.'],
+ ['frostBomb','Frost Bomb','❆','#a4daee','spell cold area duration hit','Кристалл ослабляет холодное сопротивление и регенерацию; через 1 с взрывается.'],
+ ['flameWall','Flame Wall','♨','#fa854f','spell fire area duration dot','Проходимая огненная стена; союзные снаряды получают 8 fire damage один раз за стену.'],
+ ['stormOrb','Orb of Storms','ϟ','#c8b0ff','spell lightning area duration chain hit','Стационарная сфера выпускает цепные молнии; собственное заклинание рядом вызывает дополнительный разряд.'],
+ ['ballLightning','Ball Lightning','◎','#e3ceff','spell lightning projectile area duration chain hit','Медленная сфера поражает молниями, без контактного попадания; залп делит задержку поражения одной цели.'],
+ ['comet','Comet','☄','#b4eaff','spell cold area hit','Предупреждение 0,75 с, затем падение льда и холодный взрыв.'],
+ ['iceStrike','Ice Strike','❄','#9fe0f4','attack cold melee area hit','Серия 30/30/54; третий удар шире и медленнее. Любое оружие — локальная адаптация.'],
 ];
 export const ACTIVE_SKILLS=Object.freeze(Object.fromEntries(skills.map(([id,name,icon,color,tags,description])=>[id,Object.freeze({id,name,icon,color,tags:Object.freeze(tags.split(' ')),description:'Адаптация Duskbound: '+description,type:'weapon',max:6})])));
 const tag=(id,t)=>ACTIVE_SKILLS[id]?.tags.includes(t);
@@ -28,9 +34,9 @@ const supports=[
  ['infused','Infused Channelling','◎','+15% урона/ранг; после 0,5 с стояния на 10%/ранг короче перезарядка.',id=>tag(id,'channel')],
  ['burning','Burning Damage','♨','+30% огненного DoT/ранг.',id=>tag(id,'fire')&&tag(id,'dot')],
  ['volley','Greater Volley','⋙','+2 снаряда/ранг; на 15% меньше урона снаряда/ранг.',id=>tag(id,'projectile')],
- ['unleash','Greater Unleash','◈','Blade Vortex: +1 клинок/ранг; другие заклинания повторяются, на 20% меньше урона повторов.',id=>spell(id)&&!tag(id,'channel')&&!tag(id,'brand')&&!tag(id,'trap')],
+ ['unleash','Greater Unleash','◈','Blade Vortex: +1 клинок/ранг; другие заклинания повторяются, на 20% меньше урона повторов.',id=>spell(id)&&!tag(id,'channel')&&!tag(id,'brand')&&!tag(id,'trap')&&id!=='stormOrb'],
  ['minion_damage','Minion Damage','♙','+30% урона приспешников/ранг.',id=>tag(id,'minion')],
- ['pierce','Pierce','➶','+1 пробиваемая цель/ранг.',projectile],
+ ['pierce','Pierce','➶','+1 пробиваемая цель/ранг.',id=>projectile(id)&&id!=='ballLightning'],
  ['area','Increased Area of Effect','⊙','+20% радиуса/ранг.',id=>tag(id,'area')],
  ['critical','Increased Critical Damage','✦','10% базовый шанс крита; +0,4 множителя/ранг.',hit],
  ['added_fire','Added Fire Damage','♨','Добавляет 20% исходного урона попадания огнём/ранг.',id=>hit(id)&&!tag(id,'minion')],
@@ -39,8 +45,8 @@ const supports=[
  ['fire_pen','Fire Penetration','♨','Попадания игнорируют 10% сопротивления огню/ранг.',id=>hit(id)&&tag(id,'fire')],
  ['lightning_pen','Lightning Penetration','ϟ','Попадания игнорируют 10% сопротивления молнии/ранг.',id=>hit(id)&&tag(id,'lightning')],
  ['chain','Chain','⌁','+1 цепь/ранг; на 10% меньше урона попадания/ранг.',id=>projectile(id)||tag(id,'chain')],
- ['returning','Returning Projectiles','↩','Снаряды возвращаются один раз; на 20% меньше урона.',id=>projectile(id)&&id!=='spark'],
- ['echo','Spell Echo','◎','+1 повтор заклинания (Blade Vortex: +1 клинок); на 10% меньше урона; +10% скорости/ранг.',id=>spell(id)&&!tag(id,'channel')&&!tag(id,'trap')&&!tag(id,'brand')],
+ ['returning','Returning Projectiles','↩','Снаряды возвращаются один раз; на 20% меньше урона.',id=>projectile(id)&&id!=='spark'&&id!=='ballLightning'],
+ ['echo','Spell Echo','◎','+1 повтор заклинания (Blade Vortex: +1 клинок); на 10% меньше урона; +10% скорости/ранг.',id=>spell(id)&&!tag(id,'channel')&&!tag(id,'trap')&&!tag(id,'brand')&&id!=='stormOrb'],
  ['faster_attacks','Faster Attacks','»','+15% скорости атак/ранг.',id=>tag(id,'attack')],
  ['faster_casting','Faster Casting','⌛','+15% скорости сотворения/ранг.',id=>spell(id)&&!tag(id,'dot')],
  ['multistrike','Multistrike','⋙','+2 повторных ближних удара; на 20% меньше урона.',id=>attack(id)&&tag(id,'melee')&&!tag(id,'channel')&&!tag(id,'slam')],
@@ -54,7 +60,7 @@ export function applyGemSupports(run,id,values){
  const def=ACTIVE_SKILLS[id];if(!def)return values;
  const links=run.links[id]||{},rank=s=>SUPPORT_GEMS[s]?.compatible.includes(id)?Math.max(0,Math.min(3,links[s]||0)):0;
  const hit=def.tags.includes('hit'),initialDamage=values.damage;let hitMultiplier=1;
- values.dotDamage=(values.nativeDotDamage??values.damage)*.7;
+ values.dotDamage=(values.nativeDotDamage??values.damage)*(id==='flameWall'?1:.7);
  values.area*=1+.2*rank('area');if(rank('concentrated')){values.area*=.75;values.damage*=1+.2*rank('concentrated');}
  values.projectiles+=2*rank('volley');values.damage*=.85**rank('volley');values.pierce+=rank('pierce');
  values.chain=(values.chain||0)+rank('chain');hitMultiplier*=.9**rank('chain');

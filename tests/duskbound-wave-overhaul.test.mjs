@@ -7,8 +7,8 @@ const near=(run,x=60,y=0)=>{const e={id:run._nextId++,kind:'fixture',x,y,hp:1000
 const step=(run,n=1)=>{for(let i=0;i<n;i++){core.tick(run,.05);if(run.phase==='upgrade')core.chooseUpgrade(run,run.offered.find(id=>core.UPGRADES[id]?.type!=='support')||run.offered[0],core.supportTargets(run,run.offered[0])[0]);}};
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 
-test('modern registry exposes 20 active/22 support gems with tags and independent rank limits',()=>{
- assert.equal(Object.keys(core.ACTIVE_SKILLS||{}).length,20);assert.equal(Object.keys(core.SUPPORT_GEMS||{}).length,22);
+test('modern registry exposes 26 active/22 support gems with tags and independent rank limits',()=>{
+ assert.equal(Object.keys(core.ACTIVE_SKILLS||{}).length,26);assert.equal(Object.keys(core.SUPPORT_GEMS||{}).length,22);
  for(const s of Object.values(core.ACTIVE_SKILLS)){assert.equal(s.max,6);assert.ok(s.tags.length);assert.ok(s.description);}
  for(const s of Object.values(core.SUPPORT_GEMS)){assert.equal(s.max,3);assert.ok(s.compatible.length);}
  assert.ok(!core.compatibleSupports('nova').some(s=>['added_fire','echo','critical'].includes(s.id)));

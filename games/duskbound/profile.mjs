@@ -1,6 +1,7 @@
 const KEY = 'scrapta.duskbound.v1';
 const integer = (value, max = 100000000) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.floor(value))) : 0;
-export function readProfile(storage) {
+export const discoveryIds = (values, allowedIds) => [...new Set((Array.isArray(values) ? values : []).filter(id => allowedIds.includes(id)))];
+export function readProfile(storage, allowedIds = []) {
   let saved = {};
   try { const value = JSON.parse(storage?.getItem(KEY) || '{}'); if (value && typeof value === 'object' && !Array.isArray(value)) saved = value; } catch { /* A blocked or corrupt store must not prevent a new run. */ }
   return {
@@ -9,6 +10,7 @@ export function readProfile(storage) {
     hero: ['warden', 'witch', 'seer'].includes(saved.hero) ? saved.hero : 'witch',
     classId: ['scion','marauder','ranger','witch','duelist','templar','shadow'].includes(saved.classId) ? saved.classId : 'witch',
     sound: saved.sound === true, lowEffects: saved.lowEffects === true,
+    discoveredUniqueIds: discoveryIds(saved.discoveredUniqueIds, allowedIds),
   };
 }
 export function saveProfile(storage, profile) {

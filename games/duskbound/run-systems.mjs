@@ -1,3 +1,5 @@
+import {startExpeditionWave,encounterBlocksClear} from './relics-expedition.mjs';
+import {canEquipCharm,discoverItem} from './relics-items.mjs';
 import {ACTIVE_SKILLS,SUPPORT_GEMS} from './gem-catalog.mjs';
 import {spawnPoeEnemy,startBossEncounter} from './encounters.mjs';
 export const WAVE_MODIFIERS=Object.freeze({normal:{id:'normal',name:'Обычная волна',description:'Без дополнительного риска.'},dense:{id:'dense',name:'Плотные стаи',description:'+25% врагов и опыта.'},fortified:{id:'fortified',name:'Укреплённые',description:'+30% здоровья врагов и редкости добычи.'},empowered:{id:'empowered',name:'Усиленные',description:'+15% урона врагов, +30% шанса зарядов.'}});
@@ -29,7 +31,7 @@ export function nextWave(run,modifier='normal'){
  if(run.mode!=='waves'||run.phase!=='intermission'||!run.wave.cleared||run.player.hp<=0)return false;
  if(modifier!=='normal'&&!run.wave.offeredModifiers.includes(modifier))return fail(run,'Модификатор не предлагался.');
  const w=run.wave;w.number++;w.modifier=modifier;w.spawned=0;w.budget=Math.min(120,Math.ceil((18+6*(w.number-1))*(modifier==='dense'?1.25:1)));w.active=true;w.cleared=false;w.offeredModifiers=[];w.bossSpawned=false;w.bossDefeated=false;
- run.phase='playing';run._waveSpawnTimer=.3;run.shrines=[];
+ run.phase='playing';run._waveSpawnTimer=.3;run.shrines=[];startExpeditionWave(run);
  if(w.number%2===0)run.shrines.push({id:run._nextId++,x:run.player.x+120,y:run.player.y+80,type:['damage','movement','recharge'][(w.number/2-1)%3],used:false});
  return ok(run);
 }
@@ -53,8 +55,8 @@ export function tickWaveDirector(run,dt,api){
  }
 }
 export function checkWaveClear(run){
- const w=run.wave;if(!w?.active||run.phase!=='playing'||run.player.hp<=0||w.spawned<w.budget||run.enemies.some(e=>e.hp>0)||w.number%3===0&&!w.bossDefeated)return false;
- w.active=false;w.cleared=true;
+ const w=run.wave;if(!w?.active||run.phase!=='playing'||run.player.hp<=0||w.spawned<w.budget||encounterBlocksClear(run)||run.enemies.some(e=>e.hp>0)||w.number%3===0&&!w.bossDefeated)return false;
+ w.active=false;w.cleared=true;if(run.expedition)run.expedition.metrics.wavesCleared++;
  if(run.classState&&[2,5,8,11].includes(w.number)){run.classState.ascendancyPoints+=2;run.classState.trialsCompleted++;}
  w.offeredModifiers=w.number%3===0?['dense','fortified','empowered'].filter((_,i)=>i!==(Math.floor(w.number/3)-1)%3):[];
  if(w.number===12&&!w.endless){w.campaignWon=true;run.phase='victory';}else run.phase='intermission';
@@ -86,16 +88,23 @@ export function resolveLoot(run,action,{replacement,refresh}={}){
  const item=run.pendingItem;
  if(action==='equip'){
   if(!Object.hasOwn(run.equipment,item.slot))return fail(run,'Неизвестный слот предмета.');
-  const displaced=replacement(run,item).items;if(run.inventory.length+displaced.length>60)return fail(run,'Недостаточно места для снятой экипировки.');
-  for(const old of displaced){run.inventory.push(old.item);run.equipment[old.slot]=null;}run.equipment[item.slot]=item;refresh?.(run,item.slot);
+  const replaced=replacement(run,item);if(!canEquipCharm(run,item,replaced.slot))return fail(run,'Этот тип charm уже надет.');const displaced=replaced.items;if(run.inventory.length+displaced.length>60)return fail(run,'Недостаточно места для снятой экипировки.');
+  for(const old of displaced){run.inventory.push(old.item);run.equipment[old.slot]=null;}if(item.charm)item.slot=replaced.slot;run.equipment[item.slot]=item;refresh?.(run,item.slot);
  }else if(action==='inventory'){if(run.inventory.length>=60)return fail(run,'Инвентарь полон (60/60).');run.inventory.push(item);}
  else run.loot.push({...run._pendingDrop,x:run._pendingDrop?.x??run.player.x,y:run._pendingDrop?.y??run.player.y,item,pickupAt:run.time+1.5});
+ if(action!=='leave')discoverItem(run,item);
  run.pendingItem=null;run._pendingDrop=null;run.phase=run._lootResumePhase||'playing';run._lootResumePhase=null;return ok(run);
 }
 export function equipInventory(run,itemId,{replacement,refresh}={}){
  if(!mutable(run))return false;const index=run.inventory.findIndex(i=>i.id===itemId);if(index<0)return fail(run,'Предмет не найден.');const item=run.inventory[index];if(!Object.hasOwn(run.equipment,item.slot))return false;
- const displaced=replacement(run,item).items;if(run.inventory.length-1+displaced.length>60)return fail(run,'Недостаточно места для снятой экипировки.');
- run.inventory.splice(index,1);for(const old of displaced){run.equipment[old.slot]=null;run.inventory.push(old.item);}run.equipment[item.slot]=item;refresh?.(run,item.slot);return ok(run);
+ const replaced=replacement(run,item);if(!canEquipCharm(run,item,replaced.slot))return fail(run,'Этот тип charm уже надет.');const displaced=replaced.items;if(run.inventory.length-1+displaced.length>60)return fail(run,'Недостаточно места для снятой экипировки.');
+ run.inventory.splice(index,1);for(const old of displaced){run.equipment[old.slot]=null;run.inventory.push(old.item);}if(item.charm)item.slot=replaced.slot;run.equipment[item.slot]=item;discoverItem(run,item);refresh?.(run,item.slot);return ok(run);
 }
 export function unequipItem(run,slot,{refresh}={}){if(!mutable(run)||!run.equipment[slot])return false;if(run.inventory.length>=60)return fail(run,'Инвентарь полон (60/60).');run.inventory.push(run.equipment[slot]);run.equipment[slot]=null;refresh?.(run,slot);return ok(run);}
 export function dropInventory(run,itemId){if(!mutable(run))return false;const i=run.inventory.findIndex(item=>item.id===itemId);if(i<0)return false;const [item]=run.inventory.splice(i,1);run.loot.push({x:run.player.x+35,y:run.player.y,item,pickupAt:run.time+1.5});return ok(run);}
+
+export function equipCharm(run,itemId,index,hooks={}){
+ if(!mutable(run)||!Number.isInteger(index)||index<0||index>2)return fail(run,'Выберите charm-слот 1–3.');
+ const i=run.inventory.findIndex(item=>item.id===itemId),item=run.inventory[i],slot='charm'+(index+1);if(!item?.charm||!canEquipCharm(run,item,slot))return fail(run,'Предмет не charm или этот тип уже надет.');
+ const old=run.equipment[slot];if(run.inventory.length-1+(old?1:0)>60)return fail(run,'Инвентарь полон.');run.inventory.splice(i,1);if(old)run.inventory.push(old);item.slot=slot;run.equipment[slot]=item;hooks.refresh?.(run,slot);return ok(run);
+}

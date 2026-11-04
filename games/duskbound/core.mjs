@@ -1,3 +1,10 @@
+import {afterRelicAttackHit,tickRelicUniques} from './relics-combat.mjs';
+import * as relicItems from './relics-items.mjs';
+import {initializeExpedition,expeditionKilled,tickExpedition,recordRelicDamage,recordRelicCast,nearestInteractable,getRunSummary,interact as interactExpedition} from './relics-expedition.mjs';
+import {initializeRelicSkills,RELIC_BASE,relicSkillBase,tickRelicSkills,notifyRelicSpellCast,crossFlameWalls} from './relics-skills.mjs';
+export {CURRENCIES,RUNES,CHARMS,makeCharm,socketCount} from './relics-items.mjs';
+export {BIOMES,nearestInteractable,getRunSummary} from './relics-expedition.mjs';
+export {NEW_UNIQUE_IDS} from './relics-uniques.mjs';
 import {ACTIVE_SKILLS,SUPPORT_GEMS,compatibleSupports,applyGemSupports} from './gem-catalog.mjs';
 export {ACTIVE_SKILLS,SUPPORT_GEMS,compatibleSupports};
 import * as systems from './run-systems.mjs';
@@ -77,7 +84,7 @@ export function createRun({ seed = 1, character, classId, mode = 'timed', starti
   run.player.speed = values.speed;
   return run;
 }
-function initializeWaveSystemsAfterClass(run,starter){systems.initializeWaveSystems(run,starter);refreshClassResources(run,true);}
+function initializeWaveSystemsAfterClass(run,starter){systems.initializeWaveSystems(run,starter);initializeExpedition(run);initializeRelicSkills(run);refreshClassResources(run,true);}
 const TAU = Math.PI * 2;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const weaponLevel = (run, id) => run.mode==='waves' && !run.activeSkills.includes(id) ? 0 : Math.min(6, Math.max(0, run.upgrades[id] || 0));
@@ -102,8 +109,10 @@ function hurtEnemy(run, enemy, damage, context = {}) {
   damage = classHit(run, enemy, damage, {...context,preventDamage:context.preventDamage||prevented});
   damage = prepareEncounterDamage(run,enemy,damage);
   if (damage <= 0) return;
-  enemy.hp -= damage;
+  const actualLoss=Math.min(Math.max(0,enemy.hp),damage);
+  enemy.hp -= damage;recordRelicDamage(run,context.skillId,actualLoss);enemy.damageSkillId=context.skillId;
   if(enemy.hp<=0){enemy.killActor=classKillActor(context);enemy.damageActor=classActor(context);enemy.killCause=context.isDot?(context.ailment||'dot'):'hit';enemy.killedByMinion=enemy.killActor.kind!=='player';}
+  afterRelicAttackHit(run,enemy,context,relicApi(run));
   enemy.hit = 0.12;
   text(run, enemy.x, enemy.y - enemy.radius, Math.round(damage), '#f1e6cf');
   effect(run, 'hit', enemy.x, enemy.y, enemy.radius + 4, '#eee4ff', 0.12);
@@ -353,7 +362,7 @@ function attack(run, values, dt) {
   }
 }
 
-function recordClassicCast(run,id,target,skill){if(run.mode!=='waves')return;run._skillCasts||={};run._skillCasts[id]=(run._skillCasts[id]||0)+1;}
+function recordClassicCast(run,id,target,skill){if(run.mode!=='waves')return;run._skillCasts||={};run._skillCasts[id]=(run._skillCasts[id]||0)+1;if(id!=='nova')notifyRelicSpellCast(run,id,relicApi(run));else recordRelicCast(run,id);}
 
 function segmentHitTime(target, x, y, x2, y2, radius) {
   const dx = x2 - x;
@@ -382,6 +391,7 @@ function moveProjectiles(run, dt) {
     item.x += item.vx * travelTime;
     item.y += item.vy * travelTime;
     item.life = Math.max(0, item.life - dt);
+    crossFlameWalls(run,item,x,y);
     if (!item.hostile && item.life<=0 && item.canReturn && !item.returning) {
       const angle=Math.atan2(run.player.y-item.y,run.player.x-item.x), speed=Math.hypot(item.vx,item.vy);
       item.vx=Math.cos(angle)*speed;item.vy=Math.sin(angle)*speed;item.returning=true;item.hitIds=[];item.life=1.5;
@@ -455,6 +465,7 @@ function rewardDead(run) {
       enemy._rewarded = true;
       if(enemy.kind==='heart')return false;
       run.kills++;
+      expeditionKilled(run,enemy,()=>random(run));
       classKilled(run,enemy,(target,damage,context)=>hurtEnemy(run,target,damage,context));
       const xp = enemy.xp || ENEMY_TYPES[enemy.kind]?.xp || 2;
       run.score += enemy.kind === 'boss' ? 5000 : xp * 10;
@@ -583,9 +594,12 @@ export function tick(run, dt, input = { x: 0, y: 0 }) {
   });
   else spawnWaves(run, dt);
   moveEnemies(run, dt);
+  tickExpedition(run,dt,{random:()=>random(run),rollItem:rarity=>rollItem(run,rarity)});
   attack(run, values, dt);
-  if(run.mode==='waves')tickExpandedSkills(run,dt,{refreshAlly:ally=>refreshClassAlly(run,ally),random:()=>random(run),damageEnemy:(e,d,c)=>hurtEnemy(run,e,d,c),projectile:(a,b,c)=>projectile(run,a,b,c),nearest:(origin,range,excluded)=>nearest(run,origin,range,excluded),skillStats:(id,actor)=>skillStats(run,id,actor),skillUsed:id=>classSkillUsed(run,id)});
+  if(run.mode==='waves')tickExpandedSkills(run,dt,{refreshAlly:ally=>refreshClassAlly(run,ally),random:()=>random(run),damageEnemy:(e,d,c)=>hurtEnemy(run,e,d,c),projectile:(a,b,c)=>projectile(run,a,b,c),nearest:(origin,range,excluded)=>nearest(run,origin,range,excluded),skillStats:(id,actor)=>skillStats(run,id,actor),skillUsed:(id,options)=>{classSkillUsed(run,id);notifyRelicSpellCast(run,id,relicApi(run),options);}});
+  if(run.mode==='waves')tickRelicSkills(run,dt,relicApi(run));
   moveProjectiles(run, dt);
+  tickRelicUniques(run,dt,{...relicApi(run),damagePlayer:(d,c)=>hurtPlayer(run,d,c)});
   const flaskBeforeTick = combatState(run).flaskUntil > run.time;
   classTick(run,dt,{damageEnemy:(target,damage,context)=>hurtEnemy(run,target,damage,context),projectile:(origin,target,options)=>projectile(run,origin,target,options),skillStats});
   if (!flaskBeforeTick && combatState(run).flaskUntil > run.time) refreshPlayer(run, values);
@@ -606,6 +620,7 @@ export function tick(run, dt, input = { x: 0, y: 0 }) {
   return run;
 }
 
+function relicApi(run){return {damageEnemy:(e,d,c)=>hurtEnemy(run,e,d,c),nearest:(o,r,e)=>nearest(run,o,r,e),skillStats:id=>skillStats(run,id),skillUsed:id=>classSkillUsed(run,id)};}
 function refreshPlayer(run, previous) {
   if (run.classState) {refreshClassResources(run);run.player.speed=stats(run).speed;return;}
   const values = stats(run);
@@ -664,38 +679,42 @@ function describeMods(mods) {
 }
 
 export function rollItem(run, rarity) {
-  if (!['magic', 'rare', 'unique'].includes(rarity)) {
+  const forcedRarity=['normal','magic','rare','unique'].includes(rarity);
+  if (!forcedRarity) {
     const roll = random(run);
     // Local rarity adaptation: the modifier multiplies rare/unique selection thresholds.
-    const rarityMultiplier=run.mode==='waves'&&run.wave.modifier==='fortified'?1.3:1;
-    rarity = roll < 0.15*rarityMultiplier ? 'unique' : roll < 0.65*rarityMultiplier ? 'rare' : 'magic';
+    const rarityMultiplier=(run.mode==='waves'&&run.wave.modifier==='fortified'?1.3:1)*(1+rawGear(run,'itemRarity'));
+    rarity = roll < 0.15*rarityMultiplier ? 'unique' : roll < 0.65*rarityMultiplier ? 'rare' : run.mode==='waves'&&roll>=.9?'normal':'magic';
   }
   const id = run._nextId++;
   if (rarity === 'unique') {
-    return rollUnique(run,id,()=>random(run));
+    const item=rollUnique(run,id,()=>random(run));return run.mode==='waves'?relicItems.rebuildItem(item):item;
   }
-  if(run.mode==='waves'&&random(run)<.08){const tier=Math.min(3,1+Math.floor((run.wave.number-1)/5));return {id,name:`Флакон жизни ${tier}`,slot:'lifeFlask',rarity,tier,icon:'♥',color:'#ef8f9d',mods:{},description:`Восстанавливает ${20+tier*10}% жизни за 2 с; 3 заряда; замена не пополняет заряды.`};}
+  if(run.mode==='waves'&&rarity!=='normal'&&random(run)<.08){const tier=Math.min(3,1+Math.floor((run.wave.number-1)/5));return {id,name:`Флакон жизни ${tier}`,slot:'lifeFlask',rarity,tier,icon:'♥',color:'#ef8f9d',mods:{},description:`Восстанавливает ${20+tier*10}% жизни за 2 с; 3 заряда; замена не пополняет заряды.`};}
   const slots = run.classState ? ['weapon','body','flask','helmet','shield','offhand','quiver','amulet','gloves','boots','belt','ring'] : ['weapon', 'body', 'flask'];
+  if(run.mode==='waves'&&!forcedRarity&&rarity!=='normal'&&random(run)<.06)return relicItems.makeCharm(Object.keys(relicItems.CHARMS)[Math.floor(random(run)*4)],id);
   const slot = slots[Math.floor(random(run) * slots.length)];
   const pool = Object.keys(ITEM_MODS).filter(key => !['area', 'damageReduction'].includes(key));
-  const count = rarity === 'magic' ? 1 + Math.floor(random(run) * 2) : 2 + Math.floor(random(run) * 2);
+  const count = rarity==='normal'?0:rarity === 'magic' ? 1 + Math.floor(random(run) * 2) : 2 + Math.floor(random(run) * 2);
   const mods = {};
   for (let i = 0; i < count; i++) {
     const key = pool.splice(Math.floor(random(run) * pool.length), 1)[0];
     const multiplier = rarity === 'rare' && key !== 'projectiles' ? 1.5 : 1;
     mods[key] = ITEM_MODS[key].value * multiplier;
   }
+  const affixes=Object.entries(mods).map(([id,value])=>({id,value})),baseMods={};
   if(run.classState){
     if(slot==='body')Object.assign(mods,{armour:80+(rarity==='rare'?40:0),evasion:80,energyShield:12});
     if(slot==='helmet')mods.energyShield=20;
     if(slot==='shield')mods.block=.25;
     if(['weapon','offhand'].includes(slot))Object.assign(mods,{leech:.01,poisonChance:.15,powerChargeChance:.1,frenzyChargeOnKill:.1});
   }
+  for(const [key,value]of Object.entries(mods)){const explicit=affixes.find(a=>a.id===key);if(!explicit||explicit.value!==value){baseMods[key]=value;if(explicit)affixes.splice(affixes.indexOf(explicit),1);}}
   const names = { weapon: 'Осколок сумерек', body: 'Покров пепла', flask: 'Флакон рассвета',helmet:'Венец сумерек',shield:'Круглый щит',offhand:'Второй клинок',quiver:'Колчан',amulet:'Амулет',gloves:'Перчатки',boots:'Сапоги',belt:'Пояс',ring:'Кольцо' };
-  return { id, name: `${rarity === 'rare' ? 'Редкий' : 'Магический'}: ${names[slot]}`, slot, rarity,
+  return { id, name: `${rarity === 'normal'?'Обычный':rarity === 'rare' ? 'Редкий' : 'Магический'}: ${names[slot]}`, slot, rarity,
     ...(run.classState&&slot==='flask'?{utility:true}:{}),
     icon: { weapon: '⚒', body: '♜', flask: '◉',helmet:'♛',shield:'◇',offhand:'⚔',quiver:'➶',amulet:'◈',gloves:'✋',boots:'♟',belt:'∞',ring:'◌' }[slot], color: rarity === 'rare' ? '#ecd377' : '#8faeff',
-    mods, description: describeMods(mods) };
+    mods,baseMods,affixes,runes:Array(relicItems.socketCount({slot})).fill(null), description: describeMods(mods) };
 }
 
 function collectLoot(run) {
@@ -708,10 +727,10 @@ function collectLoot(run) {
 
 export function lootReplacement(run, item = run.pendingItem) {
   const opposite = {offhand: 'shield', shield: 'offhand'}[item?.slot];
-  const slot = opposite && run.equipment[opposite] ? opposite : item?.slot;
-  const slots=new Set([item?.slot,slot]);
-  if(item?.twoHanded)for(const incompatible of ['shield','offhand','quiver'])slots.add(incompatible);
-  if(['shield','offhand','quiver'].includes(item?.slot)&&run.equipment.weapon?.twoHanded)slots.add('weapon');
+  const slot = item?.charm?relicItems.charmTargetSlot(run,item):opposite && run.equipment[opposite] ? opposite : item?.slot;
+  const slots=new Set(item?.charm?[slot]:[item?.slot,slot]);
+  if(item?.twoHanded)for(const incompatible of (item.allowsQuiver?['shield','offhand']:['shield','offhand','quiver']))slots.add(incompatible);
+  if(['shield','offhand','quiver'].includes(item?.slot)&&run.equipment.weapon?.twoHanded&&!(item.slot==='quiver'&&run.equipment.weapon.allowsQuiver))slots.add('weapon');
   const items=[...slots].filter(s=>run.equipment[s]).map(s=>({slot:s,item:run.equipment[s]}));
   return {slot, item: run.equipment[slot] || null,items};
 }
@@ -737,6 +756,10 @@ const inventoryHooks={replacement:lootReplacement,refresh:(run,slot)=>{if(slot==
 export const resolveLoot=(run,action)=>systems.resolveLoot(run,action,inventoryHooks);
 export const equipInventory=(run,itemId)=>systems.equipInventory(run,itemId,inventoryHooks);
 export const unequipItem=(run,slot)=>systems.unequipItem(run,slot,inventoryHooks);
+export const craftItem=(run,id,currency)=>relicItems.craftItem(run,id,currency,inventoryHooks.refresh);
+export const socketRune=(run,id,rune,index=0)=>relicItems.socketRune(run,id,rune,index,inventoryHooks.refresh);
+export const equipCharm=(run,id,index)=>systems.equipCharm(run,id,index,inventoryHooks);
+export const interact=run=>interactExpedition(run,systems.activateShrine);
 export const dropInventory=(run,itemId)=>systems.dropInventory(run,itemId);
 
 export function setPaused(run, paused) {
@@ -766,6 +789,7 @@ function baseStats(run) {
 
 export function skillStats(run, id, actor) {
   const base = baseStats(run);
+  if(run.mode==='waves'&&RELIC_BASE[id])return applyGemSupports(run,id,classSkillModifiers(run,id,relicSkillBase(run,id,base),actor));
   if(run.mode==='waves'&&EXPANDED_BASE[id])return applyGemSupports(run,id,classSkillModifiers(run,id,expandedSkillBase(run,id,base),actor));
   const rank = weaponLevel(run, id);
   const links = run.links[id] || {};

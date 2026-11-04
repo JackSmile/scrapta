@@ -1,6 +1,7 @@
 import { stats, RARE_MODIFIERS } from './core.mjs';
 import { SkillVFX } from './skill-vfx.mjs';
 import { BestiaryRenderer } from './bestiary-render.mjs';
+import {drawBiome} from './relic-vfx.mjs';
 
 const TAU = Math.PI * 2;
 const hash = (x, y = 0) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
@@ -287,6 +288,7 @@ export class Renderer {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.fillStyle = '#14231c'; c.fillRect(0, 0, w, h);
     c.save(); c.translate(w / 2, h / 2); c.scale(this.zoom, this.zoom); c.translate(-cameraX, -cameraY);
     this.terrain(cameraX, cameraY, t);
+    drawBiome(c,run,{x:cameraX-w/this.zoom/2,y:cameraY-h/this.zoom/2,width:w/this.zoom,height:h/this.zoom},t,this.lowEffects);
     this.glow(p.x, p.y, p.lightRadius || 120, '#d2c29420');
     const combat = run.classState?.combat;
     if (!this.lowEffects && combat) {

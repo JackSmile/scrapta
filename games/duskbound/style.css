@@ -57,3 +57,6 @@
 .boss-panel>small{display:block;margin-top:6px;color:#c1ad89;text-align:center;font-size:9px;line-height:1.4;letter-spacing:.04em}
 #bossName{text-transform:none;letter-spacing:.02em;max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:700px){.unique-item-art{width:59px!important;height:72px!important}.equipment-delta{padding:10px 12px}.boss-panel>small{font-size:8px}.boss-panel{max-width:78vw}}
+
+/* Shared relic atlas rules also apply to the bestiary item cards. */
+.relic-item-art{display:inline-block;background-repeat:no-repeat;background-size:200% 300%;aspect-ratio:1;flex-shrink:0}.item-icon.relic-item-art{width:80px;height:80px;margin:0 auto 14px;filter:drop-shadow(0 4px 6px #0008)}.compact .item-icon.relic-item-art{width:52px;height:52px;float:left;margin:0 12px 7px 0}

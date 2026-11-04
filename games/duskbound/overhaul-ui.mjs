@@ -1,5 +1,6 @@
 import {ACTIVE_SKILLS,SUPPORT_GEMS,compatibleSupports,setActiveSkill,linkSupport,unlinkSupport,equipInventory,unequipItem,dropInventory} from './core.mjs';
-import {renderItemCard,renderEquipmentDelta,SLOT_NAMES} from './item-ui.mjs';
+import {renderItemCard,renderEquipmentDelta,paintItemImage,SLOT_NAMES} from './item-ui.mjs';
+import {charmSlotButtons,selectForgeItem} from './relics-ui.mjs';
 
 const element=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
 const action=(text,handler,className='secondary-button')=>{const button=element('button',className,text);button.type='button';button.onclick=handler;return button;};
@@ -42,10 +43,10 @@ let inspectedId=null;
 export function renderInventory(run,{grid,inspection,title,filter,sort,error},refresh){
   const items=run.inventory||[];title.textContent=`ИНВЕНТАРЬ · ${items.length} / 60`;
   const value=filter.value,rarity={unique:3,rare:2,magic:1,normal:0};
-  const filtered=items.filter(item=>value==='all'||value==='unique'&&item.rarity==='unique'||value==='weapon'&&['weapon','offhand','quiver'].includes(item.slot)||value==='armour'&&['body','helmet','gloves','boots','shield'].includes(item.slot)||value==='accessory'&&['amulet','ring','belt'].includes(item.slot)||value==='flask'&&['flask','lifeFlask'].includes(item.slot));
+  const filtered=items.filter(item=>value==='all'||value==='unique'&&item.rarity==='unique'||value==='weapon'&&['weapon','offhand','quiver'].includes(item.slot)||value==='armour'&&['body','helmet','gloves','boots','shield'].includes(item.slot)||value==='accessory'&&['amulet','ring','belt'].includes(item.slot)||value==='flask'&&['flask','lifeFlask'].includes(item.slot)||value==='charm'&&item.charm);
   if(sort.value==='name')filtered.sort((a,b)=>a.name.localeCompare(b.name));else if(sort.value==='rarity')filtered.sort((a,b)=>(rarity[b.rarity]||0)-(rarity[a.rarity]||0));else filtered.reverse();
   const inspect=item=>{inspectedId=item.id;refresh();};
-  grid.replaceChildren(...filtered.map(item=>{const button=action('',()=>inspect(item),'inventory-cell');button.dataset.uiFocus=`item-${item.id}`;button.style.setProperty('--item-color',item.color||'#b7b08d');button.setAttribute('aria-pressed',String(item.id===inspectedId));button.setAttribute('aria-label',`${item.name} · ${SLOT_NAMES[item.slot]||item.slot}`);button.append(element('span','',item.icon||'♜'),element('small','',item.name));return button;}));
+  grid.replaceChildren(...filtered.map(item=>{const button=action('',()=>inspect(item),'inventory-cell');button.dataset.uiFocus=`item-${item.id}`;button.style.setProperty('--item-color',item.color||'#b7b08d');button.setAttribute('aria-pressed',String(item.id===inspectedId));button.setAttribute('aria-label',`${item.name} · ${SLOT_NAMES[item.slot]||item.slot}`);const icon=element('span','inventory-item-icon');paintItemImage(icon,item);button.append(icon,element('small','',item.name));return button;}));
   if(!filtered.length)grid.append(element('p','empty-inventory',items.length?'Нет вещей по выбранному фильтру.':'Сумка пуста. Подбирай снаряжение и выбирай «В инвентарь».'));
   inspection.replaceChildren();const item=items.find(item=>item.id===inspectedId);
   if(item){
@@ -53,7 +54,9 @@ export function renderInventory(run,{grid,inspection,title,filter,sort,error},re
     const buttons=element('div','inventory-actions');
     buttons.append(action('Надеть',()=>{if(!equipInventory(run,item.id))error.textContent='Не удалось надеть предмет: проверь место для снятого снаряжения.';else{error.textContent='';inspectedId=null;}refresh();}));
     buttons.append(action('Выбросить на землю',()=>{if(!dropInventory(run,item.id))error.textContent='Не удалось выбросить предмет.';else{error.textContent='';inspectedId=null;}refresh();},'text-button'));
+    if(!item.charm&&!['flask','lifeFlask'].includes(item.slot))buttons.append(action('Улучшить в кузне',()=>{selectForgeItem(item.id);refresh();document.getElementById('forgePanel')?.scrollIntoView({block:'start',behavior:'instant'});}));
     inspection.append(card,comparison,buttons);
+    if(item.charm)inspection.append(charmSlotButtons(run,item,refresh));
   }
 }
 export function unequipButton(run,slot,refresh,error){

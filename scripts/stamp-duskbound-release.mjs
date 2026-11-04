@@ -8,12 +8,12 @@ for(const file of (await readdir(directory)).filter(file=>file.endsWith('.mjs'))
  const path=`./games/duskbound/${file}`;imports[path]=`${path}?v=${await hash(new URL(file,directory))}`;
 }
 const block=`<!-- duskbound-release:start -->\n  <script type="importmap">${JSON.stringify({imports})}</script>\n  <!-- duskbound-release:end -->`;
-for(const name of ['duskbound.html','duskbound-skills.html','duskbound-bestiary.html']){
+for(const name of ['duskbound.html','duskbound-skills.html','duskbound-bestiary.html','tests/browser-fixtures/duskbound-relics.html']){
  const url=new URL(name,root);let html=await readFile(url,'utf8');
- html=html.replace(/^[ \t]*<!-- duskbound-release:start -->[\s\S]*?<!-- duskbound-release:end -->[ \t]*\n?/m,'');
+ html=html.replace(/[ \t]*<!-- duskbound-release:start -->[\s\S]*?<!-- duskbound-release:end -->[ \t]*\n?/g,'');
  const assets=[...html.matchAll(/(?:src|href)="(\.\/games\/duskbound\/[^"?]+\.(?:mjs|css))(?:\?[^"\s]*)?"/g)];
  for(const match of assets){const path=match[1];html=html.replace(match[0],match[0].replace(/"[^" ]+"/,`"${path}?v=${await hash(new URL(path,root))}"`));}
- html=html.replace(/^[ \t]*<\/head>/m,`  ${block}\n</head>`);
+ html=html.replace(/<\/head>/,`  ${block}\n</head>`);
  await writeFile(url,html);
 }
-console.log(`Stamped ${Object.keys(imports).length} modules across 3 Duskbound pages.`);
+console.log(`Stamped ${Object.keys(imports).length} modules across 3 Duskbound pages and the isolated workshop QA fixture.`);

@@ -26,8 +26,8 @@ if (engine) {
     assert.equal(DURATION, 480);
     assert.deepEqual(CHARACTERS.map(c => c.id), ['warden', 'witch', 'seer']);
     assert.deepEqual(CHARACTERS.map(c => c.weapon), ['nova', 'bolt', 'minion']);
-    // Approved wave overhaul: 20 active gems + 22 supports + 6 existing passives.
-    assert.equal(Object.keys(UPGRADES).length, 48);
+    // Approved Rifts & Relics scope: 26 active gems + 22 supports + 6 existing passives.
+    assert.equal(Object.keys(UPGRADES).length, 54);
     for (const definition of Object.values(UPGRADES)) {
       for (const key of ['id', 'name', 'description', 'icon', 'type', 'max', 'color']) assert.ok(definition[key]);
       assert.equal(definition.max, definition.type === 'weapon' ? 6 : definition.type === 'support' ? 3 : 5);

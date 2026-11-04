@@ -1,0 +1,7 @@
+# Model requirements — Rifts & Relics
+
+Read docs/superpowers/specs/2026-11-04-duskbound-rifts-relics-design.md first; its exactscope/values/API/state and verification rules are your requirements. Then docs/relics-tasks/sources.md and Task1 of docs/superpowers/plans/2026-11-04-duskbound-rifts-relics.md.
+
+You are the only model writer. Own core/classes/uniques/run-systems/expanded-skills/gem-catalog and newmodelmodules/tests/scriptsbot. Do notedit app/render/vfx/HTML/CSS/item-ui/profile or originalsourceJSON. Parent buildsUI/render/profile/assets whileyouwork. Send exactAPI/statefields early, especially charm targetslotreplacement, itemaffixmetadata, encounter persistentstate/newskillpersistentarrays. Actionsreturnboolean/actionError. ModelTDD, sourcecomments preserved. No commits/push/browser/delegation. Use focusedtests and thenonefullsuiteonce; frozenhandoff report docs/relics-tasks/model-report.md (APIs/fields/actualRED→GREEN/tests/adaptations/uncertainties/hashes). Replyconcise whenDONE/DONE_WITH_CONCERNS.
+
+Previous published baseline b9d438d,513tests. Actualoldreviewbugs toavoid: metadataonlysupporttests missed actualprojectilecount/Arcchains; SRSdoubleowner firedforeignbolts; addedtypedhits leakednativeDoT; secondaryspikeslostcomponents; gearmaxstatrefreshhealedforever; Vitalityexplicitrewardthenremovedaccidentally. Concretehit/Dot/actor/queue/phase/assertions required, no nominalstats-onlysuccess.

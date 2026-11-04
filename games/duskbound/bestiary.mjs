@@ -1,4 +1,4 @@
-import {createRun,tick,equipLoot,stats,uniqueSummary} from './core.mjs';
+import {createRun,tick,equipLoot,resolveLoot,stats,uniqueSummary} from './core.mjs';
 import {refreshClassResources,classSummary} from './classes.mjs';
 import {UNIQUE_IDS,makeUnique,assignRareModifiers} from './uniques.mjs';
 import {MONSTERS,BOSSES,spawnPoeEnemy,startBossEncounter} from './encounters.mjs';
@@ -23,16 +23,17 @@ function practicePack(){
 
 function resetScene(){
   // This independent demonstration uses extra life/recovery; all attacks still pass through the real battle model.
-  run=createRun({classId:'witch',seed:1027,bonuses:{maxHp:5000,regen:180}});
+  run=createRun({mode:tab==='uniques'?'waves':'timed',classId:'witch',seed:1027,bonuses:{maxHp:5000,regen:180}});
+  if(run.wave){run.wave.active=false;run.expedition.encounter=null;}
   run._spawnTimer=Infinity;run._nextElite=Infinity;run.xpNeeded=Infinity;run.terrain=[];run.upgrades={};
   run.player.x=-90;run.player.y=30;
   if(tab==='bosses')primaryId=startBossEncounter(run,selected,{x:90,y:0})?.id;
   if(tab==='monsters')primaryId=spawnPoeEnemy(run,selected,{x:90,y:30})?.id;
   if(tab==='uniques'){
-    run.upgrades={bolt:4,orbit:3,nova:2,lightning:3,minion:1};
+    run.upgrades={bolt:4,orbit:3,nova:2,lightning:3};run.activeSkills=['bolt','orbit','nova','lightning'];
     run.links.lightning={critical:3};
-    if(companions[selected]){run.pendingItem=makeUnique(companions[selected],run._nextId++,()=>.5);run.phase='loot';equipLoot(run,true);}
-    run.pendingItem=makeUnique(selected,run._nextId++,()=>.5);run.phase='loot';equipLoot(run,true);
+    if(companions[selected]){run.pendingItem=makeUnique(companions[selected],run._nextId++,()=>.5);run.phase='loot';resolveLoot(run,'equip');}
+    run.pendingItem=makeUnique(selected,run._nextId++,()=>.5);run.phase='loot';resolveLoot(run,'equip');
     if(selected==='aegis-aurora')run.equipment.body={id:'preview-body',slot:'body',rarity:'normal',mods:{armour:1500,energyShield:100}};
     practicePack();
     primaryId=null;
@@ -61,7 +62,7 @@ function updateSelection(){
   const companion=companions[selected]?relics.find(r=>r.uniqueId===companions[selected])?.name:null;
   $('sceneDescription').textContent=tab==='bosses'?bossText[selected]:tab==='monsters'?monsterText[selected]:companion?`Демонстрационная связка: ${entry.name} + ${companion}. Свойства одного из возможных экземпляров.`:'Один из возможных экземпляров в демонстрационной сборке. Особые свойства зависят от условий боя.';
   $('selectedRelic').hidden=tab!=='uniques';
-  if(tab==='uniques')renderItemCard($('selectedRelic'),relics.find(r=>r.uniqueId===selected));
+  if(tab==='uniques')renderItemCard($('selectedRelic'),relics.find(r=>r.uniqueId===selected),{modern:true});
   $('bestiaryAnnouncer').textContent=entry.name;resetScene();
 }
 function updatePhaseButton(){

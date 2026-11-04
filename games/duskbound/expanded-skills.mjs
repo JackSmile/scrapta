@@ -14,7 +14,7 @@ function ground(run,id,origin,skill,duration){const damage=Math.max(0,Number(ski
 function queue(run,job){(run.skillJobs||=[]).push(job);}
 function cast(run,id,skill,target,api,repeated=false){
  const p=run.player,origin={x:p.x,y:p.y},point={x:target.x,y:target.y};run._skillCasts||={};run._skillCasts[id]=(run._skillCasts[id]||0)+1;
- api.skillUsed(id);event(run,id,origin,point,skill,{repeat:repeated});
+ api.skillUsed(id,{repeated});event(run,id,origin,point,skill,{repeat:repeated});
  const shoot=(from,to,extra={})=>api.projectile(from,to,{damage:skill.damage,context:ctx(skill,{projectile:true}),element:skill.damageType,color:ACTIVE_SKILLS[id].color,pierce:skill.pierce,speed:480,...extra});
  if(id==='knives')for(let i=0;i<skill.projectiles;i++)shoot(p,target,{angle:(i-(skill.projectiles-1)/2)*.15});
  else if(id==='brand'){

@@ -1,7 +1,8 @@
 import { equipLoot, equipInventory, resolveLoot, ACTIVE_SKILLS, lootReplacement, skillStats, stats } from './core.mjs';
 import { classSummary } from './classes.mjs';
+import { itemMetadata, RUNES } from './relics-items.mjs';
 
-export const SLOT_NAMES = Object.freeze({lifeFlask:'ЛЕЧЕБНЫЙ ФЛАКОН',weapon:'ОРУЖИЕ',body:'ДОСПЕХ',flask:'ФЛАКОН',belt:'ПОЯС',ring:'КОЛЬЦО',helmet:'ШЛЕМ',shield:'ЩИТ',offhand:'ВТОРОЕ ОРУЖИЕ',quiver:'КОЛЧАН',amulet:'АМУЛЕТ',gloves:'ПЕРЧАТКИ',boots:'САПОГИ'});
+export const SLOT_NAMES = Object.freeze({lifeFlask:'ЛЕЧЕБНЫЙ ФЛАКОН',weapon:'ОРУЖИЕ',body:'ДОСПЕХ',flask:'ФЛАКОН',belt:'ПОЯС',ring:'КОЛЬЦО',helmet:'ШЛЕМ',shield:'ЩИТ',offhand:'ВТОРОЕ ОРУЖИЕ',quiver:'КОЛЧАН',amulet:'АМУЛЕТ',gloves:'ПЕРЧАТКИ',boots:'САПОГИ',charm1:'ТАЛИСМАН 1',charm2:'ТАЛИСМАН 2',charm3:'ТАЛИСМАН 3'});
 const ART = Object.freeze({
   'Aegis Aurora':'aegis-aurora', "Saffell's Frame":'saffells-frame', "Inpulsa's Broken Heart":'inpulsas-broken-heart', "Daresso's Defiance":'daressos-defiance',
   'Crown of Eyes':'crown-of-eyes','Yoke of Suffering':'yoke-of-suffering','Eye of Innocence':'eye-of-innocence',"Berek's Respite":'bereks-respite',
@@ -25,14 +26,30 @@ const flavour={
 const signed=(value,suffix='')=>`${value>0?'+':''}${value}${suffix}`;
 const percent=value=>signed(Math.round(value*100),'%');
 const modLabels={damage:v=>`${percent(v)} к урону`,cooldown:v=>`${percent(v)} сокращения перезарядки`,speed:v=>`${percent(v)} скорости`,maxHp:v=>`${signed(Math.round(v))} здоровья`,regen:v=>`${signed(Number(v.toFixed(1)))} здоровья/с`,pickup:v=>`${signed(Math.round(v))} радиуса подбора`,projectiles:v=>`${signed(v)} снарядов`,area:v=>`${percent(v)} радиуса умений`,damageReduction:v=>`${percent(v)} снижения входящего урона`,armour:v=>`${signed(Math.round(v))} брони`,evasion:v=>`${signed(Math.round(v))} уклонения`,energyShield:v=>`${signed(Math.round(v))} энергощита`,block:v=>`${percent(v)} шанса блока атак`,spellBlock:v=>`${percent(v)} шанса блока чар`,leech:v=>`${percent(v)} урона атак похищается в виде здоровья`,poisonChance:v=>`${percent(v)} шанса отравить`,powerChargeChance:v=>`${percent(v)} шанса заряда энергии`,frenzyChargeOnKill:v=>`${percent(v)} шанса заряда ярости при убийстве`};
+modLabels.physicalDamage=v=>`${percent(v)} физического урона атак`;
+modLabels.spellDamage=v=>`${percent(v)} урона чар`;
+Object.assign(modLabels,{
+ strength:v=>`${signed(v)} силы`,dexterity:v=>`${signed(v)} ловкости`,intelligence:v=>`${signed(v)} интеллекта`,
+ attackSpeed:v=>`${percent(v)} скорости атак`,projectileSpeed:v=>`${percent(v)} скорости снарядов`,
+ lessPlayerDamage:v=>`${Math.round(v*100)}% меньше собственного урона (не приспешников)`,
+ attackEsOnHit:v=>`${signed(v)} энергощита за попадание своей атаки`,
+ itemRarity:v=>`${percent(v)} редкости добычи`,lightningDamage:v=>`${percent(v)} урона молнией`,
+ flatAttackPhysicalReduction:v=>`На ${v} меньше физического урона от попаданий атак`,attackLeech:v=>`${percent(v)} урона атак похищается в виде здоровья`,
+});
 for(const [type,label] of [['fire','огню'],['cold','холоду'],['lightning','молнии'],['chaos','хаосу']]){
   modLabels[`${type}Resistance`]=v=>`${percent(v)} сопротивления ${label}`;
   modLabels[`max${type[0].toUpperCase()+type.slice(1)}Resistance`]=v=>`${percent(v)} максимального сопротивления ${label}`;
   modLabels[`added${type[0].toUpperCase()+type.slice(1)}`]=v=>`${signed(v)} урона ${label}`;
+  modLabels[`addedSpell${type[0].toUpperCase()+type.slice(1)}`]=v=>`${signed(v)} урона ${label} чарам`;
 }
+export const modifierText=(key,value)=>Number.isFinite(value)?modLabels[key]?.(value)||`${key}: ${signed(value)}`:'';
+const relicArt={Goldrim:0,Astramentis:1,'Quill Rain':2,Lycosidae:3,'Mjölner':4,"Death's Oath":5};
 
 export function paintItemImage(element,item,fallback){
   element.replaceChildren();
+  if(Object.hasOwn(relicArt,item?.name)){
+    const frame=relicArt[item.name];element.classList.add('relic-item-art');element.style.backgroundImage=`url("${new URL('./assets/relics-items-atlas.png',import.meta.url).href}")`;element.style.backgroundPosition=`${frame%2*100}% ${Math.floor(frame/2)*50}%`;return;
+  }
   const id=ART[item?.name];
   if(!id){
     if(fallback)fallback(element,item);
@@ -48,7 +65,12 @@ export function paintItemImage(element,item,fallback){
 }
 
 export function displayItemModifiers(item,modern=false){
- const lines=Array.isArray(item?.sourceStats)?item.sourceStats:Object.entries(item?.mods||{}).map(([key,value])=>Number.isFinite(value)?modLabels[key]?.(value):null).filter(Boolean);
+ const metadata=itemMetadata(item||{}),plainMods={...metadata.baseMods};for(const {id,value}of metadata.affixes)plainMods[id]=(plainMods[id]||0)+value;
+ const lines=Array.isArray(item?.sourceStats)?[...item.sourceStats]:Object.entries(plainMods).map(([key,value])=>Number.isFinite(value)?modLabels[key]?.(value):null).filter(Boolean);
+ if(Array.isArray(item?.adaptedStats))lines.push(...item.adaptedStats.map(text=>`Duskbound: ${text}`));
+ if(item?.adapted&&item?.sourceStats)for(const [key,value]of Object.entries(plainMods))if(modLabels[key]&&Number.isFinite(value))lines.push(`Duskbound: ${modLabels[key](value)}`);
+ for(const id of metadata.runes)if(RUNES[id])lines.push(`Руна ${RUNES[id].name}: ${Object.entries(RUNES[id][item.slot==='weapon'?'weapon':'armour']).map(([k,v])=>modifierText(k,v)).join(' · ')}`);
+ if(item?.charm)lines.push(`Заряды: ${Math.floor(item.charm.charges)} / ${item.charm.maxCharges} · расход ${item.charm.cost} · эффект ${item.charm.duration} с.`, 'Автоматически при подходящем состоянии; +1 заряд за убитого врага.');
  if(!modern)return [...lines];
  return lines.map(line=>line.replace(/\+([\d.]+) к максимуму маны/g,(_,n)=>`+${Number((Number(n)*.2).toFixed(2))} к максимуму энергощита (адаптация)`).replace(/Восстанавливает ([\d.]+) маны за убитого врага/g,(_,n)=>`Восстанавливает ${Number((Number(n)*.2).toFixed(2))} энергощита за убитого врага (адаптация)`).replace(/([\d.]+)% урона атак похищается в виде маны/g,'$1% урона атак похищается в виде энергощита; предел 10% ES/с (адаптация)'));
 }

@@ -1,4 +1,5 @@
 import {ExpandedVFX} from './expanded-vfx.mjs';
+import {RelicVFX} from './relic-vfx.mjs';
 const TAU = Math.PI * 2;
 const clamp = value => Math.max(0, Math.min(1, value));
 const noise = (i, salt = 0) => { const n = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return n - Math.floor(n); };
@@ -75,10 +76,11 @@ function makeStamps() {
 }
 
 export class SkillVFX {
-  constructor(context) { this.c = context; this.expanded = new ExpandedVFX(context); this.history = new VfxHistory(); this.stamps = makeStamps(); }
+  constructor(context) { this.c = context; this.expanded = new ExpandedVFX(context);this.relics=new RelicVFX(context); this.history = new VfxHistory(); this.stamps = makeStamps(); }
   begin(run, time, lowEffects, visible) {
     this.run = run; this.t = time; this.low = lowEffects; this.visible = visible; this.detailBudget = lowEffects ? 40 : 100;
     this.expanded.begin(run,time,lowEffects,visible);
+    this.relics.begin(run,time,lowEffects,visible);
     this.history.update(run, visible);
   }
   stamp(name, x, y, radius, alpha = 1) {
@@ -86,11 +88,13 @@ export class SkillVFX {
   }
   ground(stats) {
     this.expanded.ground();
+    this.relics.ground();
     if (this.run.upgrades.nova && (!this.run.activeSkills || this.run.activeSkills.includes('nova'))) this.fire(stats.fireRadius);
     if (this.run.upgrades.orbit && (!this.run.activeSkills || this.run.activeSkills.includes('orbit'))) this.blades(stats.orbitRadius, stats.orbitCount);
   }
   overhead() {
     this.expanded.actors();
+    this.relics.actors();
     if (this.run.upgrades.bolt && (!this.run.activeSkills || this.run.activeSkills.includes('bolt'))) this.winterOrb();
     if (this.run.upgrades.lightning && (!this.run.activeSkills || this.run.activeSkills.includes('lightning'))) this.kineticBank();
   }
@@ -247,6 +251,7 @@ export class SkillVFX {
     c.restore(); return true;
   }
   effect(effect) {
+    if(this.relics.effect(effect))return true;
     if (this.expanded.effect(effect)) return true;
     if (!['frost', 'kinetic', 'burn'].includes(effect.kind)) return false;
     if (!this.visible(effect)) return true;

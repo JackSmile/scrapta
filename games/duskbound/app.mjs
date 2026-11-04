@@ -1,11 +1,13 @@
-import { createRun, tick, chooseUpgrade, setPaused, stats, UPGRADES, supportTargets, lootReplacement, uniqueSummary, ACTIVE_SKILLS, SUPPORT_GEMS, WAVE_MODIFIERS, nextWave, continueEndless, finishRun, resolveLoot as resolveModernLoot, useLifeFlask, dash, activateShrine, getAdaptedNotableStats } from './core.mjs';
+import { createRun, tick, chooseUpgrade, setPaused, stats, UPGRADES, supportTargets, lootReplacement, uniqueSummary, ACTIVE_SKILLS, SUPPORT_GEMS, WAVE_MODIFIERS, nextWave, continueEndless, finishRun, resolveLoot as resolveModernLoot, useLifeFlask, dash, interact, nearestInteractable, BIOMES, getAdaptedNotableStats } from './core.mjs';
+import {UNIQUE_IDS,makeUnique} from './uniques.mjs';
+import {renderForge,renderCharms,renderCollection,renderRunSummary,encounterRewardNotice} from './relics-ui.mjs';
 import { drawMinimap } from './minimap.mjs';
 import { renderStarterPicker, renderGemBuild, renderInventory, unequipButton } from './overhaul-ui.mjs';
 import { Renderer, drawPortrait } from './render.mjs';
 import { SLOT_NAMES, renderItemCard, renderEquipmentDelta } from './item-ui.mjs';
 import { spawnPoeEnemy } from './encounters.mjs';
 import { Soundscape } from './audio.mjs';
-import { readProfile, saveProfile } from './profile.mjs';
+import { readProfile, saveProfile, discoveryIds } from './profile.mjs';
 import { CLASSES, getAscendancies as originalAscendancies, getNotables as originalNotables, classSummary, chooseAscendancy, chooseAscendancyNode, allocateAttribute, finishAscendancy, openAscendancy } from './classes.mjs';
 
 import russianTree from './data/poe-russian-source.json' with { type: 'json' };
@@ -32,16 +34,17 @@ const getNotables = (id, currentRun) => originalNotables(id, currentRun).map(ite
 });
 const $ = id => document.getElementById(id);
 let storage; try { storage = window.localStorage; } catch { storage = null; }
-const profile = readProfile(storage);
+const profile = readProfile(storage,UNIQUE_IDS);
 const renderer = new Renderer($('arena'));
 const audio = new Soundscape(profile.sound);
 renderer.lowEffects = profile.lowEffects || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 $('lowEffects').checked = renderer.lowEffects;
 let selectedClass = profile.classId, run = null, preview, screen = 'menu', helpReturn = 'menu', buildReturn = 'playing';
 let selectedStarter = 'bolt', expandedMap = false;
+let lastEncounterNotice=null;
 let pendingSupport = null, lastFrame = 0, lastHUD = 0, lastKills = 0, lastHP = 0, lastXP = 0, lastWave = 0, noticeUntil = 0, savedRun = false;
 const keys = new Set(), stick = { x: 0, y: 0, pointer: null };
-const overlayIds = { starter: 'starterScreen', wave: 'waveScreen', victory: 'victoryScreen', upgrade: 'upgradeScreen', pause: 'pauseScreen', result: 'resultScreen', help: 'helpScreen', loot: 'lootScreen', build: 'buildScreen', ascendancy: 'ascendancyScreen' };
+const overlayIds = { collection:'collectionScreen', starter: 'starterScreen', wave: 'waveScreen', victory: 'victoryScreen', upgrade: 'upgradeScreen', pause: 'pauseScreen', result: 'resultScreen', help: 'helpScreen', loot: 'lootScreen', build: 'buildScreen', ascendancy: 'ascendancyScreen' };
 const classLabels = Object.fromEntries(russianTree.classes.map(item => [item.id, item.name]));
 const starterSkills = { marauder: 'nova', ranger: 'lightning', witch: 'bolt', shadow: 'orbit', duelist: 'orbit', templar: 'minion', scion: 'bolt' };
 const slotNames = SLOT_NAMES;
@@ -59,6 +62,7 @@ function itemFrame(item) {
   return ({ Nebulis: 0, 'Cloak of Flame': 1, 'Dying Sun': 2, Mageblood: 3, Headhunter: 4, 'Death Rush': 15 })[item.name] ?? ({ weapon: 7, body: 6, flask: 2, lifeFlask:2, belt: 4, ring: 15, helmet: 6, shield: 13, offhand: 7, quiver: 7, amulet: 5 })[item.slot] ?? 5;
 }
 const persist = () => saveProfile(storage, profile);
+function persistDiscoveries(){if(!run?.expedition)return;const ids=discoveryIds([...profile.discoveredUniqueIds,...run.expedition.discoveredUniqueIds],UNIQUE_IDS);if(ids.length!==profile.discoveredUniqueIds.length){profile.discoveredUniqueIds=ids;persist();}}
 const announce = text => { $('announcer').textContent = text; };
 
 function resetInput() {
@@ -111,7 +115,8 @@ function updateMenu() {
 }
 function showStarter() {
   selectedStarter = starterSkills[selectedClass]; screen = 'starter';
-  $('starterClass').textContent = `${className(selectedClass)} · любое из 20 умений доступно каждому классу`;
+  persistDiscoveries();
+  $('starterClass').textContent = `${className(selectedClass)} · любое из ${Object.keys(ACTIVE_SKILLS).length} умений доступно каждому классу`;
   const paint = () => { renderStarterPicker($('starterGrid'), selectedStarter, id => {selectedStarter=id; paint();}); $('starterConfirmButton').textContent = `Начать с ${ACTIVE_SKILLS[selectedStarter].name} →`; };
   paint(); syncScreens();
 }
@@ -120,10 +125,12 @@ function startRun() {
   run = createRun({ mode: 'waves', seed: Date.now() >>> 0, classId: selectedClass, startingSkill: selectedStarter });
   expandedMap = false; $('minimapPanel').classList.remove('expanded');
   screen = 'playing'; pendingSupport = null; savedRun = false; lastKills = lastXP = lastWave = 0; lastHP = run.player.hp;
+  lastEncounterNotice=null;
   noticeUntil = 4; $('waveNotice').textContent = 'Пусть ночь запомнит твоё имя';
   $('firstTip').style.opacity = '1'; syncScreens(); updateHUD(); announce('Забег начался. Собирай кристаллы опыта.');
 }
 function returnMenu() {
+  persistDiscoveries();$('collectionButton').textContent=`Коллекция реликвий · ${profile.discoveredUniqueIds.length} / ${UNIQUE_IDS.length}`;
   run = null; screen = 'menu'; resetInput(); updateMenu(); makePreview(); syncScreens();
 }
 function pauseRun() {
@@ -154,11 +161,20 @@ function updateHUD() {
   $('flaskText').textContent = `${Math.floor(run.lifeFlask.charges)} / ${run.lifeFlask.maxCharges}${run.lifeFlask.remaining > 0 ? ' · лечение' : ''}`;
   $('flaskButton').disabled = run.phase !== 'playing' || p.hp >= p.maxHp || run.lifeFlask.charges < 1 || run.lifeFlask.remaining > 0;
   $('dashText').textContent = `${run.dash.charges} / ${run.dash.maxCharges}`; $('dashButton').disabled = run.phase !== 'playing' || run.dash.charges < 1;
-  $('shrineButton').disabled = run.phase !== 'playing' || !(run.shrines || []).some(shrine => !shrine.used && !shrine.consumed && Math.hypot(shrine.x-p.x,shrine.y-p.y) <= 65);
+  const landmark=nearestInteractable(run);
+  $('shrineButton').disabled = run.phase !== 'playing' || !landmark;
+  $('interactLabel').textContent=`E · ${landmark?.label||'ВЗАИМОДЕЙСТВИЕ'}`;
+  $('shrineButton').setAttribute('aria-label',landmark?`${landmark.label} — E`:'Взаимодействие — E');
+  $('biomeLabel').textContent=`${BIOMES[run.expedition?.biomeId]?.name||'РУИНЫ'} · TAB`;
+  renderCharms($('charmHUD'),run);
+  const encounter=run.expedition?.encounter;
+  $('encounterHUD').textContent=encounter&&encounter.state!=='complete'?`${encounter.kind==='breach'?'◌ Разлом':'▣ Ларец'} · ${encounter.state==='dormant'?'E рядом: призвать стражей ради награды':encounter.state==='warning'?'Засада!':`Стражей: ${encounter.guardIds.filter(id=>run.enemies.some(e=>e.id===id&&e.hp>0)).length} · ещё ${encounter.pending}`}`:'';
   $('timer').textContent = formatTime(run.time); $('killCount').textContent = run.kills;
   $('xpFill').style.width = `${Math.min(100, run.xp / run.xpNeeded * 100)}%`; $('levelLabel').textContent = `УРОВЕНЬ ${run.level}`;
   const wave = run.wave.number; $('waveLabel').textContent = `ВОЛНА ${wave}${run.wave.endless ? ' · БЕСКОНЕЧНОСТЬ' : ' / 12'}`;
-  if (wave !== lastWave) { lastWave = wave; $('waveNotice').textContent = `Волна ${wave} · ${run.wave.budget} врагов`; noticeUntil = run.time + 4; }
+  if (wave !== lastWave) { lastWave = wave; $('waveNotice').textContent = `${BIOMES[run.expedition?.biomeId]?.name||'Руины'} · Волна ${wave} · ${run.wave.budget} врагов`; noticeUntil = run.time + 4; }
+  const reward=encounterRewardNotice(encounter);
+  if(reward&&reward.id!==lastEncounterNotice){lastEncounterNotice=reward.id;$('waveNotice').textContent=reward.text;noticeUntil=run.time+6;announce(reward.text);}
   $('waveNotice').style.opacity = run.time < noticeUntil ? '1' : '0';
   $('firstTip').style.opacity = run.time > 22 ? '0' : '1';
   const body = run.enemies.find(e => e.kind === 'boss' && e.hp > 0);
@@ -235,6 +251,7 @@ function resolveLoot(action) {
   if (!run || run.phase !== 'loot') return;
   if (!resolveModernLoot(run, action)) { $('lootError').textContent = run.actionError || 'Недостаточно места в инвентаре. Освободи ячейки или оставь предмет.'; return; }
   $('lootError').textContent = ''; audio.play('choose');
+  persistDiscoveries();
   routeRunPhase(); updateHUD();
 }
 function showBuild(focus = true) {
@@ -270,12 +287,13 @@ function showBuild(focus = true) {
     $('buildEquipment').append(companion);
   }
   renderInventory(run,{grid:$('inventoryGrid'),inspection:$('inventoryInspection'),title:$('inventoryTitle'),filter:$('inventoryFilter'),sort:$('inventorySort'),error:$('inventoryError')},refreshBuild);
+  renderForge($('forgePanel'),run,refreshBuild);
   skills.append(Object.assign(document.createElement('p'),{className:'build-attributes',textContent:'Пределы восстановления Duskbound: реген 8% жизни/с; непрерывное восстановление 25%/с; мгновенное 10%/с. Лечебный флакон действует отдельно.'}));
   syncScreens(focus);
 }
 function refreshBuild() {
   const previous = buildReturn, focusKey=document.activeElement?.dataset.uiFocus; showBuild(false); buildReturn = previous; updateHUD();
-  if(focusKey) [...$('buildScreen').querySelectorAll('[data-ui-focus]')].find(node=>node.dataset.uiFocus===focusKey)?.focus({preventScroll:true});
+  if(focusKey){const target=[...$('buildScreen').querySelectorAll('[data-ui-focus]')].find(node=>node.dataset.uiFocus===focusKey&&!node.disabled);(target||$('forgePanel').querySelector('select:not([disabled])')||$('buildCloseButton')).focus({preventScroll:true});}
 }
 function renderCharacterSheet() {
   const summary = classSummary(run);
@@ -342,6 +360,7 @@ function closeBuild() {
   syncScreens();
 }
 function showResults() {
+  persistDiscoveries();renderRunSummary($('runSummary'),run);
   screen = 'result'; const won = run.phase === 'won' || run.wave?.campaignWon;
   const record = run.score > profile.bestScore;
   if (!savedRun) {
@@ -366,7 +385,10 @@ $('equipButton').onclick = () => resolveLoot('equip'); $('stashItemButton').oncl
 $('inventoryFilter').onchange = refreshBuild; $('inventorySort').onchange = refreshBuild;
 $('flaskButton').onclick = () => { useLifeFlask(run); updateHUD(); };
 $('dashButton').onclick = () => { dash(run,movementInput()); updateHUD(); };
-$('shrineButton').onclick = () => { activateShrine(run); updateHUD(); };
+$('shrineButton').onclick = () => { interact(run); updateHUD(); };
+$('collectionButton').textContent=`Коллекция реликвий · ${profile.discoveredUniqueIds.length} / ${UNIQUE_IDS.length}`;
+$('collectionButton').onclick=()=>{screen='collection';$('collectionCount').textContent=`Найдено ${profile.discoveredUniqueIds.length} / ${UNIQUE_IDS.length}`;renderCollection($('collectionGrid'),profile.discoveredUniqueIds,UNIQUE_IDS.map((id,index)=>makeUnique(id,-index-1)));syncScreens();};
+$('collectionCloseButton').onclick=returnMenu;
 $('mapButton').onclick = toggleMap;
 $('waveBuildButton').onclick = showBuild;
 $('endlessButton').onclick = () => {if(continueEndless(run)) {routeRunPhase();updateHUD();}};
@@ -390,11 +412,11 @@ document.addEventListener('keydown', event => {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
   if (key === 'escape' || key === 'p') {
-    if (screen === 'playing') pauseRun(); else if (screen === 'pause') resumeRun(); else if (screen === 'help') $('helpCloseButton').click(); else if (screen === 'build') closeBuild();
+    if (screen === 'playing') pauseRun(); else if (screen === 'pause') resumeRun(); else if (screen === 'help') $('helpCloseButton').click(); else if (screen === 'build') closeBuild();else if(screen==='collection')returnMenu();
     event.preventDefault(); return;
   }
   if (event.key === 'Tab' && screen === 'playing') {event.preventDefault(); if(!event.repeat) toggleMap(); return;}
-  if (screen === 'playing' && !event.repeat && ['q','й',' ','e','у'].includes(key)) {event.preventDefault();if(key==='q'||key==='й')useLifeFlask(run);else if(key===' ')dash(run,movementInput());else activateShrine(run);updateHUD();return;}
+  if (screen === 'playing' && !event.repeat && ['q','й',' ','e','у'].includes(key)) {event.preventDefault();if(key==='q'||key==='й')useLifeFlask(run);else if(key===' ')dash(run,movementInput());else interact(run);updateHUD();return;}
   if ((key === 'b' || key === 'i' || key === 'и' || key === 'ш') && screen === 'playing') { showBuild(); event.preventDefault(); return; }
   if (screen === 'upgrade' && /^[1-5]$/.test(key) && !event.repeat) {
     $('upgradeCards').querySelectorAll('.upgrade-card')[Number(key) - 1]?.click(); event.preventDefault(); return;

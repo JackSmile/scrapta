@@ -18,3 +18,12 @@ test('a completed record and user settings survive serialization', () => {
   const initial = { ...readProfile(storage), hero: 'seer', bestKills: 157, bestScore: 1830, bestTime: 209, runs: 3, wins: 1, sound: true };
   assert.equal(saveProfile(storage, initial), true); assert.deepEqual(readProfile(storage), initial);
 });
+
+test('unique discovery migration keeps only known IDs once and never grants gameplay bonuses', () => {
+  const storage={getItem:()=>JSON.stringify({discoveredUniqueIds:['goldrim','unknown','goldrim',null,'mjolner'],runs:4})};
+  const profile=readProfile(storage,['goldrim','mjolner']);
+  assert.deepEqual(profile.discoveredUniqueIds,['goldrim','mjolner']);
+  assert.equal(profile.runs,4);
+  assert.deepEqual(readProfile({getItem:()=>JSON.stringify({discoveredUniqueIds:'goldrim'})},['goldrim']).discoveredUniqueIds,[]);
+  assert.deepEqual(readProfile(null,['goldrim']).discoveredUniqueIds,[]);
+});
