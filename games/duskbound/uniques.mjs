@@ -47,7 +47,7 @@ export function rollUnique(run,id,random){
  if(name.startsWith('Duskbound:')){
   const quiver=name.includes('Колчан'),amulet=name.includes('Обет'),slot=quiver?'quiver':amulet?'amulet':'shield';
   const mods=quiver?{damage:.2}:amulet?{maxHp:20,regen:1}:{armour:150,block:.2};
-  return {id,name,slot,rarity:'unique',sourceKind:'duskbound',adapted:true,icon:quiver?'➶':amulet?'◈':'◇',color:'#e99a55',mods,description:'Оригинальная реликвия Duskbound; адаптированные свойства, не предмет PoE.',sourceStats:quiver?['20% увеличения собственного урона']:amulet?['+20 максимума здоровья','Восстанавливает 1 здоровье в секунду']:['+150 брони','20% шанс блокировать атаки']};
+  return {id,name,slot,rarity:'unique',sourceKind:'duskbound',adapted:true,icon:quiver?'➶':amulet?'◈':'◇',color:'#e99a55',mods,description:'Реликвия Duskbound.',sourceStats:quiver?['20% увеличения собственного урона']:amulet?['+20 максимума здоровья','Восстанавливает 1 здоровье в секунду']:['+150 брони','20% шанс блокировать атаки']};
  }
  const roll=(a,b)=>a+Math.floor(random()*(b-a+1));const g={id,name,sourceKind:'poe',rarity:'unique',color:'#e99a55',mods:{},sourceStats:[]};const m=g.mods,s=g.sourceStats;
  if(name==='Dying Sun'){

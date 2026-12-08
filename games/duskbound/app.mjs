@@ -323,7 +323,7 @@ function renderCharacterSheet() {
 function showAscendancy() {
   screen = 'ascendancy'; const selected = run.classState.ascendancyId, summary = classSummary(run);
   $('ascendancyTitle').textContent = selected ? ascendancyName(selected) : 'Выбери восхождение';
-  $('ascendancyDescription').textContent = selected ? 'Узлы PoE 1 с адаптацией для Duskbound: мана заменена энергощитом, восстановление ограничено. Малые узлы на пути выделяются вместе с ключевым.' : `${classLabels[summary.classId] || summary.className}. Этот путь определит твою силу до конца забега.`;
+  $('ascendancyDescription').textContent = selected ? 'Восхождения используют энергощит. Восстановление ограничено. Малые узлы на пути выделяются вместе с ключевым.' : `${classLabels[summary.classId] || summary.className}. Этот путь определит твою силу до конца забега.`;
   $('ascendancyPoints').textContent = `ОЧКОВ ВОСХОЖДЕНИЯ: ${summary.ascendancyPoints} / 8`;
   const nodes = selected ? getNotables(selected, run) : getAscendancies(summary.classId);
   $('ascendancyOptions').classList.toggle('choosing-class', !selected);

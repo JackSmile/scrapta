@@ -218,7 +218,7 @@ function setupArchetype(run){
  const c=run.classState,b=c.combat;
  // Survivor starting gear enables conditions that otherwise require the full PoE item/skill system.
  const defaults={weapon:{id:'class-weapon',name:'Оружие изгнанника',slot:'weapon',rarity:'normal',icon:'⚒',mods:{leech:.01,poisonChance:.15,powerChargeChance:.1,frenzyChargeOnKill:.1}},body:{id:'class-body',name:'Доспех изгнанника',slot:'body',rarity:'normal',icon:'♜',mods:{armour:80,evasion:80,energyShield:12,fireResistance:.15,maxFireResistance:.01}},flask:{id:'class-flask',name:'Магический флакон',slot:'flask',rarity:'magic',icon:'◉',utility:true,mods:{speed:.1}},helmet:{id:'class-helmet',name:'Шлем изгнанника',slot:'helmet',rarity:'normal',mods:{energyShield:10}},shield:{id:'class-shield',name:'Щит изгнанника',slot:'shield',rarity:'normal',mods:{block:.2}}};
- for(const [slot,item] of Object.entries(run.mode==='waves'&&b.startingGearGranted?{}:defaults)){if(slot==='shield'&&(run.equipment.offhand||run.equipment.weapon?.twoHanded))continue;if(!run.equipment[slot])run.equipment[slot]={...item,mods:{...item.mods},description:'Стартовые характеристики нашего survivor-режима; не оригинальный предмет PoE.'};}
+ for(const [slot,item] of Object.entries(run.mode==='waves'&&b.startingGearGranted?{}:defaults)){if(slot==='shield'&&(run.equipment.offhand||run.equipment.weapon?.twoHanded))continue;if(!run.equipment[slot])run.equipment[slot]={...item,mods:{...item.mods},description:'Стартовое снаряжение класса.'};}
  if(run.mode==='waves')b.startingGearGranted=true;
  if(c.ascendancyId==='Raider'&&run.equipment.weapon?.id==='class-weapon')Object.assign(run.equipment.weapon.mods,{addedFire:5,addedCold:5,addedLightning:5});
  if(has(run,42264))b.reservedFraction=run.mode==='waves'?0:.5;
