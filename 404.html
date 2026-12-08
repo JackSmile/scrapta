@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Страница не найдена | Scrapta</title>
+  <script>
+    if (/^\/scrapta\/[^/]+_mobile\.html$/i.test(location.pathname)) {
+      location.replace('./index.html' + location.search + location.hash);
+    }
+  </script>
+</head>
+<body><p>Страница не найдена. <a href="/scrapta/">На главную Scrapta</a></p></body>
+</html>
